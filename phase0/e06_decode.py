@@ -2,7 +2,7 @@
 """Decode finished E0.6 / E0.6-LR checkpoints and keep every hypothesis with its sha256.
 
 e03_collect.py (kept unmodified) runs Machine_translation/scripts/eval_bleu.py without --out
-and evaluates only newstest2014 and manifest.json's heldout_sets. E0.6 (OPEN DECISION 11)
+and evaluates only newstest2014 and manifest.json's heldout_sets. E0.6 (Decision 11)
 requires every system's decoded outputs for newstest2014, heldout_un, and (when its files are
 present locally) FLORES+ devtest, written one hypothesis per source line with their sha256, so
 CPU secondary metrics (chrF, chrF++, ForgetGenUse) and GPU neural metrics (COMET-22,
@@ -62,6 +62,9 @@ RUN_RE = re.compile(r"python\s+train\.py\s.*?--config\s+(\S+).*?--seed\s+(\d+).*
 COND_RE = re.compile(r"([A-Za-z0-9_]+)_lr")
 BUDGET_KEYS = ("global_step", "applied_target_tokens", "optimizer_steps", "dropped_tokens", "total_train_tokens")
 BASELINE_RUN = "baseline_v1.1_averaged"
+FLORES_DEVTEST_SRC_SHA256 = "612e9fbe87997617c0fa8fa8929654a4f49b728d96738112c2b86ef6a1d78d88"
+FLORES_DEVTEST_REF_SHA256 = "7705fd9e7384d9d08bca868845c092d94b11b9fbead4531809df9e669670d7a5"
+FLORES_DEVTEST_LINES = 1012
 
 try:
     import torch  # noqa: F401
@@ -164,12 +167,16 @@ def filter_long_rows(tests: dict[str, tuple[Path, Path]], limit: int, cfg: dict,
         s_lines = read_lines(src)
         r_lines = read_lines(ref)
         if len(s_lines) != len(r_lines):
-            sys.exit(f"{name}: {len(s_lines)} source rows but {len(r_lines)} reference rows")
+            print(f"REFUSED: {name}: {len(s_lines)} source rows but {len(r_lines)} reference rows",
+                  file=sys.stderr)
+            raise SystemExit(2)
         keep = [i for i, (x, y) in enumerate(zip(s_lines, r_lines))
                 if len(encode(x)) <= limit and len(encode(y)) <= limit]
         dropped[name] = len(s_lines) - len(keep)
         if not keep:
-            sys.exit(f"{name}: every row exceeds {limit} tokens; nothing to decode")
+            print(f"REFUSED: {name}: every row exceeds {limit} tokens; nothing to decode",
+                  file=sys.stderr)
+            raise SystemExit(2)
         if dropped[name] == 0:
             out_tests[name] = (src, ref)
             continue
@@ -217,6 +224,19 @@ def atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def atomic_copy_file(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.resolve() == dst.resolve():
+        return
+    tmp = dst.with_name(dst.name + ".tmp")
+    with open(src, "rb") as fin, open(tmp, "wb") as fout:
+        for chunk in iter(lambda: fin.read(1 << 20), b""):
+            fout.write(chunk)
+        fout.flush()
+        os.fsync(fout.fileno())
+    os.replace(tmp, dst)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -232,6 +252,8 @@ def main(argv=None) -> int:
                     help="optional local FLORES+ devtest English source (no credentials handled)")
     ap.add_argument("--flores-ref", default=None,
                     help="optional local FLORES+ devtest French reference")
+    ap.add_argument("--allow-unpinned-flores", action="store_true",
+                    help="lift FLORES+ devtest sha256 and 1,012-line checks (tests only; .jsonl is still refused)")
     ap.add_argument("--out", required=True, help="output directory for .hyp files and manifests")
     ap.add_argument("--filtered-dir", default=None,
                     help="directory for length-filtered test copies (default: <out>/filtered_tests)")
@@ -277,12 +299,35 @@ def main(argv=None) -> int:
     for name in held_out_sets(ctrl):
         tests[name] = ((ctrl / f"{name}.en").resolve(), (ctrl / f"{name}.fr").resolve())
     if a.flores_src and a.flores_ref:
-        tests["flores_devtest"] = (Path(a.flores_src).expanduser().resolve(),
-                                   Path(a.flores_ref).expanduser().resolve())
+        fsrc_raw = Path(a.flores_src).expanduser()
+        fref_raw = Path(a.flores_ref).expanduser()
+        fsrc, fref = fsrc_raw.resolve(), fref_raw.resolve()
+        for label, raw_p, res_p in (("--flores-src", fsrc_raw, fsrc), ("--flores-ref", fref_raw, fref)):
+            if raw_p.name.lower().endswith(".jsonl") or res_p.name.lower().endswith(".jsonl"):
+                print(f"REFUSED: {label} ({raw_p}) ends in .jsonl; extract plain text with "
+                      f"phase0/e06_flores_text.py first", file=sys.stderr)
+                return 2
+        tests["flores_devtest"] = (fsrc, fref)
     missing_sets = [f"{k}: {p}" for k, (s, r) in tests.items() for p in (s, r) if not p.is_file()]
     if missing_sets:
         print("REFUSED: test sets missing:\n  " + "\n  ".join(missing_sets), file=sys.stderr)
         return 2
+
+    if "flores_devtest" in tests and not a.allow_unpinned_flores:
+        fsrc, fref = tests["flores_devtest"]
+        flores_errs = []
+        got_s_sha, got_r_sha = sha256_file(fsrc), sha256_file(fref)
+        if got_s_sha != FLORES_DEVTEST_SRC_SHA256:
+            flores_errs.append(f"--flores-src ({fsrc}) sha256 {got_s_sha} != pinned {FLORES_DEVTEST_SRC_SHA256}")
+        if got_r_sha != FLORES_DEVTEST_REF_SHA256:
+            flores_errs.append(f"--flores-ref ({fref}) sha256 {got_r_sha} != pinned {FLORES_DEVTEST_REF_SHA256}")
+        n_fs, n_fr = len(read_lines(fsrc)), len(read_lines(fref))
+        if n_fs != FLORES_DEVTEST_LINES or n_fr != FLORES_DEVTEST_LINES:
+            flores_errs.append(f"line count ({n_fs} src, {n_fr} ref) != pinned {FLORES_DEVTEST_LINES}")
+        if flores_errs:
+            print("REFUSED: FLORES+ devtest failed pinned check:\n  " + "\n  ".join(flores_errs),
+                  file=sys.stderr)
+            return 2
 
     dropped_rows: dict[str, int] = {}
     length_measure = None
@@ -292,19 +337,11 @@ def main(argv=None) -> int:
             tests, a.max_src_tokens, load_cfg(base_cfg), mt, filtered_dir
         )
 
-    test_meta: dict[str, dict] = {}
     for ts, (s, r) in tests.items():
         n_s, n_r = len(read_lines(s)), len(read_lines(r))
         if n_s != n_r:
             print(f"REFUSED: {ts}: {n_s} source lines vs {n_r} reference lines", file=sys.stderr)
             return 2
-        test_meta[ts] = {
-            "src": str(s),
-            "ref": str(r),
-            "src_sha256": sha256_file(s),
-            "ref_sha256": sha256_file(r),
-            "lines": n_s,
-        }
 
     want_sha = None
     mp = runner.parent / "matrix.json"
@@ -360,6 +397,40 @@ def main(argv=None) -> int:
     if stale:
         print("STALE RUNS:\n  " + "\n  ".join(stale), file=sys.stderr)
         return 2
+
+    seen_keys: set[tuple[str, str]] = set()
+    dup_keys: list[str] = []
+    for j in jobs:
+        k = (j[0], j[3])
+        if k in seen_keys:
+            dup_keys.append(f"{k[0]}.{k[1]}")
+        seen_keys.add(k)
+    if dup_keys:
+        print("REFUSED: duplicate (run, testset) decode keys: " + ", ".join(sorted(set(dup_keys))),
+              file=sys.stderr)
+        return 2
+
+    testsets_dir = out / "testsets"
+    testsets_dir.mkdir(parents=True, exist_ok=True)
+    test_meta: dict[str, dict] = {}
+    test_abs: dict[str, tuple[Path, Path]] = {}
+    for ts, (s, r) in tests.items():
+        dest_s = testsets_dir / f"{ts}.en"
+        dest_r = testsets_dir / f"{ts}.fr"
+        atomic_copy_file(s, dest_s)
+        atomic_copy_file(r, dest_r)
+        n_s, n_r = len(read_lines(dest_s)), len(read_lines(dest_r))
+        if n_s != n_r:
+            print(f"REFUSED: {ts}: {n_s} source lines vs {n_r} reference lines", file=sys.stderr)
+            return 2
+        test_abs[ts] = (dest_s, dest_r)
+        test_meta[ts] = {
+            "src": dest_s.relative_to(out).as_posix(),
+            "ref": dest_r.relative_to(out).as_posix(),
+            "src_sha256": sha256_file(dest_s),
+            "ref_sha256": sha256_file(dest_r),
+            "lines": n_s,
+        }
 
     manifest_path = out / "outputs_manifest.json"
     sha_path = out / "outputs.sha256"
@@ -417,14 +488,21 @@ def main(argv=None) -> int:
             "eval_script": a.eval_script,
             "eval_sha256": eval_sha,
             "controls_sha": want_sha,
+            "allow_unpinned_flores": bool(a.allow_unpinned_flores),
             "test_rows_dropped": dropped_rows or None,
             "length_measured_in": length_measure,
             "testsets": test_meta,
             "rows": ordered,
             "bleu_crosscheck": crosscheck,
             "incomplete": incomplete,
-            "failures": failures,
-            "complete": not (incomplete or failures),
+            "failures": list(failures),
+            "complete": bool(
+                final_call
+                and not incomplete
+                and not failures
+                and len(rows_by_key) == len(jobs)
+                and all((j[0], j[3]) in rows_by_key for j in jobs)
+            ),
         }
         atomic_write_text(manifest_path, json.dumps(doc, indent=1) + "\n")
         sha_lines = [f"{r['hyp_sha256']}  {r['hyp']}\n" for r in sorted(ordered, key=lambda x: x["hyp"])]
@@ -436,7 +514,7 @@ def main(argv=None) -> int:
 
     def can_reuse(run_name: str, ts: str, ckpt: Path, cfg_path: Path) -> dict | None:
         prev = existing.get((run_name, ts))
-        if not prev:
+        if not prev or not prev.get("hyp"):
             return None
         hyp = out / prev["hyp"]
         if not hyp.is_file():
@@ -459,15 +537,11 @@ def main(argv=None) -> int:
 
     def run_one(job):
         run_name, cond, seed, ts, ckpt, cfg_path = job
-        reused = can_reuse(run_name, ts, ckpt, cfg_path)
-        if reused is not None:
-            with lock:
-                rows_by_key[(run_name, ts)] = reused
-            return job, reused, True, None
         dev = devices.get()
         hyp = out / f"{run_name}.{ts}.hyp"
         tmp_hyp = out / f"{run_name}.{ts}.hyp.tmp"
         tm = test_meta[ts]
+        src_abs, ref_abs = test_abs[ts]
         try:
             env = {
                 **os.environ,
@@ -476,20 +550,20 @@ def main(argv=None) -> int:
             }
             p = subprocess.run(
                 [sys.executable, a.eval_script, "--ckpt", str(ckpt), "--config", str(cfg_path),
-                 "--src", tm["src"], "--ref", tm["ref"], "--beam", a.beam,
+                 "--src", str(src_abs), "--ref", str(ref_abs), "--beam", a.beam,
                  "--length-penalty", a.length_penalty, "--out", str(tmp_hyp)],
-                cwd=mt, capture_output=True, text=True, env=env,
+                cwd=mt, capture_output=True, text=True, encoding="utf-8", env=env,
             )
         finally:
             devices.put(dev)
         m = BLEU_RE.search(p.stdout + p.stderr)
         if p.returncode != 0 or not m or not tmp_hyp.is_file():
             tmp_hyp.unlink(missing_ok=True)
-            return job, None, False, (p.stdout + p.stderr)[-500:]
+            return job, None, (p.stdout + p.stderr)[-500:]
         n_hyp = len(read_lines(tmp_hyp))
         if n_hyp != tm["lines"]:
             tmp_hyp.unlink(missing_ok=True)
-            return job, None, False, f"{n_hyp} hypotheses for {tm['lines']} source lines"
+            return job, None, f"{n_hyp} hypotheses for {tm['lines']} source lines"
         os.replace(tmp_hyp, hyp)
         st = ckpt.stat()
         row = {
@@ -515,32 +589,58 @@ def main(argv=None) -> int:
         with lock:
             rows_by_key[(run_name, ts)] = row
             write_manifests(final_call=False)
-        return job, row, False, None
+        return job, row, None
 
-    print(f"decoding {len(jobs)} (system, testset) pair(s) into {out} on {max(1, a.jobs)} GPU(s) "
+    reused_jobs = []
+    todo_jobs = []
+    for j in jobs:
+        run_name, cond, seed, ts, ckpt, cfg_path = j
+        reused = can_reuse(run_name, ts, ckpt, cfg_path)
+        if reused is not None:
+            rows_by_key[(run_name, ts)] = reused
+            reused_jobs.append((j, reused))
+        else:
+            todo_jobs.append(j)
+
+    print(f"decoding {len(todo_jobs)} of {len(jobs)} (system, testset) pair(s) "
+          f"({len(reused_jobs)} cached) into {out} on {max(1, a.jobs)} GPU(s) "
           f"[test sets: {', '.join(tests)}]", flush=True)
-    with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        futs = [ex.submit(run_one, j) for j in jobs]
-        done_i = 0
-        for fu in as_completed(futs):
-            done_i += 1
-            job, row, reused, err = fu.result()
-            if row is None:
-                msg = f"{job[1]} seed {job[2]} {job[3]}: {err}"
-                failures.append(msg)
-                print(f"[{done_i}/{len(jobs)}] FAILED {msg}", flush=True)
-            else:
-                tag = "cached" if reused else "decoded"
-                print(f"[{done_i}/{len(jobs)}] {tag:7s} {row['run']:34s} {row['testset']:14s} "
-                      f"BLEU {row['bleu']:6.2f}  sha256 {row['hyp_sha256'][:12]}", flush=True)
+    done_i = 0
+    for j, row in reused_jobs:
+        done_i += 1
+        print(f"[{done_i}/{len(jobs)}] {'cached':7s} {row['run']:34s} {row['testset']:14s} "
+              f"BLEU {row['bleu']:6.2f}  sha256 {row['hyp_sha256'][:12]}", flush=True)
 
-    write_manifests(final_call=True)
+    if todo_jobs:
+        with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
+            futs = [ex.submit(run_one, j) for j in todo_jobs]
+            for fu in as_completed(futs):
+                done_i += 1
+                job, row, err = fu.result()
+                if row is None:
+                    msg = f"{job[1]} seed {job[2]} {job[3]}: {err}"
+                    with lock:
+                        failures.append(msg)
+                    print(f"[{done_i}/{len(jobs)}] FAILED {msg}", flush=True)
+                else:
+                    print(f"[{done_i}/{len(jobs)}] {'decoded':7s} {row['run']:34s} {row['testset']:14s} "
+                          f"BLEU {row['bleu']:6.2f}  sha256 {row['hyp_sha256'][:12]}", flush=True)
+
+    with lock:
+        write_manifests(final_call=True)
     final_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
     cc = final_doc.get("bleu_crosscheck")
     if cc:
         print(f"BLEU cross-check vs {Path(cc['probe_tsv']).name}: "
               f"{cc['exact']}/{cc['compared']} exact, max |diff| = {cc['max_abs_diff']:.4f}")
-    if incomplete or failures:
+        if cc.get("mismatches"):
+            print(f"WARNING: BLEU cross-check found {len(cc['mismatches'])} mismatch(es) "
+                  f"(probe TSV carries the deciding BLEU):")
+            for m in cc["mismatches"]:
+                print(f"  WARNING: {m['condition']} seed {m['seed']} {m['testset']}: "
+                      f"decoded={m['decoded_bleu']:.2f} vs tsv={m['recorded_bleu']:.2f} "
+                      f"(diff={m['diff']:+.4f})")
+    if incomplete or failures or not final_doc.get("complete"):
         print(f"INCOMPLETE DECODE: {len(incomplete)} incomplete run(s), {len(failures)} failure(s); "
               f"kept {len(rows_by_key)} output(s) in {out}")
         return 1

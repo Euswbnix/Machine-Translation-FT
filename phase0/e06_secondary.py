@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""E0.6 secondary metrics on CPU: chrF, chrF++ (sacrebleu) and ForgetGenUse (forgetgenuse.py).
+"""E0.6 / E0.6-LR secondary metrics on CPU: chrF, chrF++ (sacrebleu) and ForgetGenUse (forgetgenuse.py).
 
-OPEN DECISION 11 (decisions_brief.md): chrF, chrF++ (chrF with word_order=2), and
-ForgetGenUse (Saunders & DeNeefe 2024, Eq 1) are computed on CPU from the kept decoded
+Decision 11 (prereg_e06.md): chrF (char_order=6, beta=2, word_order=0), chrF++
+(char_order=6, beta=2, word_order=2), and ForgetGenUse (Saunders & DeNeefe 2024, Eq 1:
+sum L / sum r; tok=words, id_min_count=1) are computed on CPU from the kept decoded
 outputs written by phase0/e06_decode.py. All secondary metrics are REPORTED ONLY and
 DECIDE NOTHING; BLEU on newstest2014 stays the deciding measure.
 
@@ -58,6 +59,10 @@ SET_ORDER = (
 )
 SEED_ORDER = {"42": 0, "1": 1, "2": 2, "3": 3, "4": 4}
 DEFAULT_FGU = Path(__file__).resolve().parent / "next" / "cpu_items" / "item6_forgetting" / "forgetgenuse.py"
+CHRF_CHAR_ORDER = 6
+CHRF_BETA = 2
+CHRF_WORD_ORDER = 0
+CHRFPP_WORD_ORDER = 2
 
 
 def die(msg: str) -> None:
@@ -93,6 +98,21 @@ def seed_sort_key(seed: str) -> tuple[int, str]:
 
 def cond_sort_key(c: str) -> tuple[int, str]:
     return (SET_ORDER.index(c) if c in SET_ORDER else 999, c)
+
+
+def resolve_testset_file(out_dir: Path, raw_path: str, ts: str, ext: str) -> Path:
+    p = Path(raw_path)
+    if not p.is_absolute():
+        cand = (out_dir / p).resolve()
+        if cand.is_file():
+            return cand
+        die(f"{ts}: missing {ext} file ({cand}, from manifest path {raw_path!r})")
+    local = (out_dir / "testsets" / f"{ts}.{ext}").resolve()
+    if local.is_file():
+        return local
+    if p.is_file():
+        return p.resolve()
+    die(f"{ts}: missing {ext} file (checked {local} and {p})")
 
 
 def resolve_train_prefix(data_dir: Path, raw_cond: str, canon_cond: str) -> Path:
@@ -181,15 +201,21 @@ def main(argv=None) -> int:
     if not manifest.get("complete") and not a.allow_incomplete:
         die(f"{mp} has complete=false (pass --allow-incomplete to score partial outputs)")
 
+    probe = manifest.get("probe") if manifest.get("probe") is not None else "e06"
+    lr_scale = manifest.get("lr_scale")
+    experiment = "E0.6-LR" if str(probe).startswith("e06lr") else "E0.6"
+
     all_ts = list(manifest.get("testsets", {}).keys())
     if not all_ts:
         die(f"{mp} lists no testsets")
-    testsets = ([t.strip() for t in a.testsets.split(",") if t.strip()]
-                if a.testsets else all_ts)
+    testsets = (list(dict.fromkeys(t.strip() for t in a.testsets.split(",") if t.strip()))
+                if a.testsets is not None else all_ts)
+    if not testsets:
+        die("--testsets resolved to an empty list")
     unknown = [t for t in testsets if t not in manifest["testsets"]]
     if unknown:
         die(f"testsets not in {mp}: {', '.join(unknown)}")
-    fgu_testsets = ([t.strip() for t in a.fgu_testsets.split(",") if t.strip()]
+    fgu_testsets = (list(dict.fromkeys(t.strip() for t in a.fgu_testsets.split(",") if t.strip()))
                     if a.fgu_testsets else list(testsets))
     bad_fgu = [t for t in fgu_testsets if t not in testsets]
     if bad_fgu:
@@ -199,9 +225,8 @@ def main(argv=None) -> int:
     ts_data: dict[str, dict] = {}
     for ts in testsets:
         tm = manifest["testsets"][ts]
-        src_p, ref_p = Path(tm["src"]), Path(tm["ref"])
-        if not src_p.is_file() or not ref_p.is_file():
-            die(f"{ts}: missing src ({src_p}) or ref ({ref_p})")
+        src_p = resolve_testset_file(out_dir, tm["src"], ts, "en")
+        ref_p = resolve_testset_file(out_dir, tm["ref"], ts, "fr")
         s_sha, r_sha = sha256_file(src_p), sha256_file(ref_p)
         if s_sha != tm["src_sha256"]:
             die(f"{ts}: src sha256 mismatch ({s_sha[:12]} != {tm['src_sha256'][:12]})")
@@ -240,8 +265,8 @@ def main(argv=None) -> int:
             "hyp_lines": h_lines,
         })
 
-    chrf_metric = CHRF(word_order=0)
-    chrfpp_metric = CHRF(word_order=2)
+    chrf_metric = CHRF(char_order=CHRF_CHAR_ORDER, word_order=CHRF_WORD_ORDER, beta=CHRF_BETA)
+    chrfpp_metric = CHRF(char_order=CHRF_CHAR_ORDER, word_order=CHRFPP_WORD_ORDER, beta=CHRF_BETA)
     chrf_sig: str | None = None
     chrfpp_sig: str | None = None
 
@@ -301,7 +326,7 @@ def main(argv=None) -> int:
                 ]
                 if a.spm is not None:
                     cmd += ["--spm", str(a.spm.expanduser().resolve())]
-                proc = subprocess.run(cmd, capture_output=True, text=True)
+                proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
                 if proc.returncode != 0 or not fgu_out.is_file():
                     die(f"forgetgenuse.py failed for {c} on {ts}:\n{(proc.stdout + proc.stderr)[-600:]}")
                 fgu_doc = json.loads(fgu_out.read_text(encoding="utf-8"))
@@ -352,14 +377,22 @@ def main(argv=None) -> int:
         }
 
     doc = {
-        "experiment": "E0.6",
+        "experiment": experiment,
+        "probe": probe,
+        "lr_scale": lr_scale,
         "deciding": False,
-        "note": "Secondary CPU metrics (OD 11): reported only and decide nothing; BLEU on newstest2014 decides.",
+        "note": "Secondary CPU metrics (Decision 11): reported only and decide nothing; BLEU on newstest2014 decides.",
         "device": "cpu",
         "outputs_dir": str(out_dir),
         "outputs_manifest_sha256": sha256_file(mp),
         "data_dir": str(data_dir),
         "sacrebleu_version": getattr(sacrebleu, "__version__", "unknown"),
+        "chrf_settings": {
+            "char_order": CHRF_CHAR_ORDER,
+            "beta": CHRF_BETA,
+            "chrf_word_order": CHRF_WORD_ORDER,
+            "chrfpp_word_order": CHRFPP_WORD_ORDER,
+        },
         "signatures": {
             "chrf": chrf_sig,
             "chrfpp": chrfpp_sig,
@@ -368,19 +401,30 @@ def main(argv=None) -> int:
             "script": str(a.forgetgenuse.resolve()),
             "script_sha256": sha256_file(a.forgetgenuse),
             "tok": a.fgu_tok,
+            "tok_rule": (
+                "lowercased \\w+" if a.fgu_tok == "words"
+                else ("\\w+ (case kept)" if a.fgu_tok == "words_cased" else "SentencePiece")
+            ),
             "id_min_count": a.id_min_count,
-            "primary_definition": "Saunders & DeNeefe (2024) Eq 1: sum L / sum c_ref",
+            "id_definition": "target-side token types occurring >= id_min_count times in the system's own fine-tuning set",
+            "base_hypothesis": "baseline re-evaluated on the same box",
+            "primary_definition": "Saunders & DeNeefe (2024) Eq 1: sum L / sum r (lost correct uses over reference token occurrences, for All/ID/OOD)",
+            "variants_not_registered": [
+                "forgetgenuse_per_base_correct (sum L / sum B)",
+                "forgetgenuse_macro (mean over base-correct types of sum L / sum B)",
+            ],
         },
         "testsets": results_out,
     }
     atomic_write_json(a.out.expanduser().resolve(), doc)
 
     # Human-readable report
-    print("E0.6 SECONDARY METRICS (CPU ONLY; REPORTED ONLY, DECIDES NOTHING)")
+    print(f"{experiment} SECONDARY METRICS (CPU ONLY; REPORTED ONLY, DECIDES NOTHING)")
+    print(f"  probe / lr_scale  : {probe} / {lr_scale}")
     print(f"  sacrebleu version : {doc['sacrebleu_version']}")
     print(f"  chrF   signature  : {chrf_sig}")
     print(f"  chrF++ signature  : {chrfpp_sig}")
-    print(f"  ForgetGenUse      : via {a.forgetgenuse.name} (Eq 1: sum L / sum c_ref; "
+    print(f"  ForgetGenUse      : via {a.forgetgenuse.name} (Eq 1: sum L / sum r; "
           f"tok={a.fgu_tok}, id_min_count={a.id_min_count})")
     for ts in testsets:
         print(f"\n=== {ts} ({ts_data[ts]['lines']} lines) ===")
@@ -394,6 +438,21 @@ def main(argv=None) -> int:
                   f"{fmt_msd(sm.get('forgetgenuse_All'), 4):>15s}  "
                   f"{fmt_msd(sm.get('forgetgenuse_ID'), 4):>15s}  "
                   f"{fmt_msd(sm.get('forgetgenuse_OOD'), 4):>15s}")
+        if ts in fgu_testsets:
+            print(f"\n  ForgetGenUse variants ({ts}; NOT the registered measure — registered is Eq 1 above):")
+            print(f"  {'set':<16s} {'n':>2s}  {'per_base_All':>15s}  {'per_base_ID':>15s}  "
+                  f"{'per_base_OOD':>15s}  {'macro_All':>15s}  {'macro_ID':>15s}  {'macro_OOD':>15s}")
+            print("  " + "-" * 120)
+            for c, info in results_out[ts]["sets"].items():
+                sm = info["summary"]
+                n_fgu = sm.get("forgetgenuse_All", {}).get("n", 0)
+                print(f"  {c:<16s} {n_fgu:2d}  "
+                      f"{fmt_msd(sm.get('forgetgenuse_All_per_base_correct'), 4):>15s}  "
+                      f"{fmt_msd(sm.get('forgetgenuse_ID_per_base_correct'), 4):>15s}  "
+                      f"{fmt_msd(sm.get('forgetgenuse_OOD_per_base_correct'), 4):>15s}  "
+                      f"{fmt_msd(sm.get('forgetgenuse_All_macro'), 4):>15s}  "
+                      f"{fmt_msd(sm.get('forgetgenuse_ID_macro'), 4):>15s}  "
+                      f"{fmt_msd(sm.get('forgetgenuse_OOD_macro'), 4):>15s}")
         print(f"\n  per-seed ({ts}):")
         print(f"  {'set':<16s} {'seed':>4s}  {'chrF':>7s}  {'chrF++':>7s}  "
               f"{'FGU_All':>8s}  {'FGU_ID':>8s}  {'FGU_OOD':>8s}  hyp_sha256")

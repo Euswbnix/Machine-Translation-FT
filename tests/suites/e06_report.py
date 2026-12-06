@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 DISK_NAME = {
@@ -53,11 +54,10 @@ def wide(m):
 
 
 def write_tsv(path, vals, baseline=(("newstest2014", 35.31), ("heldout_un", 46.83)),
-              use_disk_names=True, extra_ts=None):
+              use_disk_names=True, extra_ts=None, seeds=(42, 1, 2, 3, 4)):
     """Write a 4-column probe TSV. vals maps draft (or raw) condition -> list of news BLEUs."""
     lines = ["condition\tseed\ttestset\tbleu"]
     lines += [f"baseline\t-\t{ts}\t{b:.2f}" for ts, b in baseline]
-    seeds = (42, 1, 2, 3, 4)
     for cond, xs in vals.items():
         nm = DISK_NAME.get(cond, cond) if use_disk_names else cond
         for i, v in enumerate(xs):
@@ -263,16 +263,20 @@ def suite(ctx):
               and "consistent with the whole gap P" not in out,
               f"rc={rc} {out[-900:]}")
 
-    # Gating: bridge Q1' not detected -> all three C1 contrasts by letter alone, no repetition reading
+    # Gating: bridge Q1' not detected -> all three C1 contrasts by verdict label alone, no repetition reading;
+    # V is ungated by Q1' and reports C1-beyond-coverage beside it by verdict label alone.
     rc, out = run_report(ctx, "--results", write_tsv(
         d / "r/q1_null.tsv",
         {**good, "ft_un_rep": flat(33.45)},
     ))
-    ctx.check("Q1' not detected -> all three C1 contrasts reported by letter alone",
+    ctx.check("Q1' not detected -> all three C1 contrasts reported by verdict label alone; V stays ungated",
               rc == 0 and "Q1' — NOT DETECTED" in out
+              and "verdict labels alone" in out
+              and out.count("reported by verdict label alone") == 3
               and out.count("bridge Q1' did not replicate E0.5") == 3
+              and "V — DETECTED" in out and "verdict label alone, Q1' failed" in out
               and "answers objection 1" not in out and "Just deduplicate" not in out,
-              f"rc={rc} {out[-900:]}")
+              f"rc={rc} {out[-1100:]}")
 
     # C1 not-detected and reversed branches, and V not-detected / reversed branches
     rc, out = run_report(ctx, "--results", write_tsv(
@@ -335,7 +339,7 @@ def suite(ctx):
     rc, out = run_report(ctx, "--results", ptok, "--logdir", ld)
     ctx.check("token imbalance >2% with steep dev slope QUALIFIES verdict, and DEV-BLEU CURVE is printed",
               rc == 0 and "tokens applied, Q1' (exact counts)" in out
-              and "QUALIFIES the outcome" in out and "[QUALIFIED:" in out
+              and "QUALIFIES the outcome" in out and "[QUALIFIED (Q1'):" in out
               and "DEV-BLEU CURVE" in out and "106000" in out and "115000" in out,
               f"rc={rc} {out[-1500:]}")
 
@@ -406,16 +410,78 @@ def suite(ctx):
               and "abstract says so" in out and "A null is never read as a finding" in out,
               f"rc={rc} {out[-900:]}")
 
-    # Outcome 4: Q1 reversed at either rate
+    # All nine (Q1(0.15), Q1(0.4)) combinations: exactly one of the three registered branches
+    q1_arm = {
+        "POS": (t(35.00), t(34.00)),
+        "NULL": (t(35.00), flat(35.00)),
+        "NEG": (t(34.00), t(35.00)),
+    }
+    for s015 in ("POS", "NULL", "NEG"):
+        for s04 in ("POS", "NULL", "NEG"):
+            d15, r15 = q1_arm[s015]
+            d04, r04 = q1_arm[s04]
+            rc, out = run_report(
+                ctx, "--lr",
+                "--lr015", lr_tsv(f"grid_{s015}_{s04}_015", d15, r15, t(33.00)),
+                "--lr04", lr_tsv(f"grid_{s015}_{s04}_04", d04, r04, t(34.50)),
+            )
+            q1_lines = [ln for ln in out.split("\n") if ln.startswith("Q1 — ")]
+            q1_line = q1_lines[0] if len(q1_lines) == 1 else ""
+            if s015 == "POS":
+                ok_branch = (
+                    "Q1 — DETECTED AT 0.15" in q1_line
+                    and "not confined to an aggressive rate" in q1_line
+                    and "DETECTED AT 0.4" not in q1_line
+                    and "DETECTED AT NEITHER" not in q1_line
+                )
+                if s04 == "POS":
+                    ok_side = "Q1(0.4): detected" in q1_line and "bound " not in q1_line and "direction alone" not in q1_line
+                elif s04 == "NULL":
+                    ok_side = "Q1(0.4): not detected" in q1_line and "bound " in q1_line
+                else:
+                    ok_side = "Q1(0.4): reversed" in q1_line and "reported by direction alone" in q1_line and "bound " not in q1_line
+            elif s04 == "POS":
+                ok_branch = (
+                    "Q1 — DETECTED AT 0.4 BUT NOT AT 0.15" in q1_line
+                    and "established down to lr_scale 0.4" in q1_line
+                    and "scope statement" in q1_line
+                    and "not confined" not in q1_line
+                    and "DETECTED AT NEITHER" not in q1_line
+                )
+                if s015 == "NULL":
+                    ok_side = "at 0.15 Q1 is not detected" in q1_line and "bound " in q1_line
+                else:
+                    ok_side = "at 0.15 Q1 is reversed" in q1_line and "reported by direction alone" in q1_line and "bound " not in q1_line
+            else:
+                ok_branch = (
+                    "Q1 — DETECTED AT NEITHER" in q1_line
+                    and "stands for lr_scale 1.0 only" in q1_line
+                    and "abstract says so" in q1_line
+                    and "not confined" not in q1_line
+                    and "established down to" not in q1_line
+                )
+                p015_s = q1_line.split("Q1(0.4):")[0] if "Q1(0.4):" in q1_line else ""
+                p04_s = q1_line.split("Q1(0.4):")[1] if "Q1(0.4):" in q1_line else ""
+                ok_15 = (("Q1(0.15): not detected" in p015_s and "bound " in p015_s) if s015 == "NULL"
+                         else ("Q1(0.15): reversed" in p015_s and "reported by direction alone" in p015_s and "bound " not in p015_s))
+                ok_04 = (("not detected" in p04_s and "bound " in p04_s) if s04 == "NULL"
+                         else ("reversed" in p04_s and "reported by direction alone" in p04_s and "bound " not in p04_s))
+                ok_side = ok_15 and ok_04
+            ctx.check(f"A1 E0.6-LR Q1 grid ({s015}, {s04}) selects exact registered branch",
+                      rc == 0 and len(q1_lines) == 1 and ok_branch and ok_side
+                      and "phase0/prereg_drafts.md, section E0.6-LR; phase0/e06_decisions.json" in out,
+                      f"rc={rc} q1_lines={q1_lines}")
+
+    # Q2(0.15) reversed and Q2(0.4) not detected wording sync
     rc, out = run_report(
         ctx, "--lr",
-        "--lr015", lr_tsv("o4_015", t(34.00), t(35.00), t(33.00)),
-        "--lr04", lr_tsv("o4_04", t(34.50), t(33.50), t(34.50)),
+        "--lr015", lr_tsv("q2rev_015", t(34.00), t(35.00), t(33.00)),
+        "--lr04", lr_tsv("q2rev_04", t(34.50), t(33.50), flat(34.50)),
     )
-    ctx.check("E0.6-LR outcome 4 (Q1 reversed at 0.15 -> direction alone; Q2 reversed)",
-              rc == 0 and "Q1 — REVERSED" in out and "reported by direction alone" in out
-              and "not confined" not in out and "established down to" not in out
-              and "Q2(0.15) — REVERSED" in out,
+    ctx.check("E0.6-LR Q2 reversed and Q2 not-detected readings match registered text",
+              rc == 0 and "Q2(0.15) — REVERSED" in out and "reported by direction alone" in out
+              and "Q2(0.4) — NOT DETECTED" in out and "; no reading. A null is never read as a finding." in out
+              and "scope check on learning rate, not a gate" in out,
               f"rc={rc} {out[-900:]}")
 
     # E0.6-LR fail-closed
@@ -466,40 +532,41 @@ def suite(ctx):
     (fake_sft / "phase0/e03_run_matrix.py").write_text(
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        "open(os.environ['CALL_LOG'], 'a').write(json.dumps(['e03_run_matrix.py'] + sys.argv[1:]) + '\\n')\n"
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['e03_run_matrix.py'] + sys.argv[1:]) + '\\n')\n"
         "args = sys.argv[1:]\n"
         "out = Path(args[args.index('--out-dir') + 1])\n"
         "out.mkdir(parents=True, exist_ok=True)\n"
         "lrs = args[args.index('--lr-scales') + 1].split(',') if '--lr-scales' in args else ['1', '0.5', '0.15', '0.05']\n"
-        "(out / 'matrix.json').write_text(json.dumps({'controls_sha': 'deadbeef0000'}))\n"
+        "(out / 'matrix.json').write_text(json.dumps({'controls_sha': 'deadbeef0000'}), encoding='utf-8')\n"
         "for lr in lrs:\n"
-        "    (out / f'ft_un_div_lr{lr}.yaml').write_text(json.dumps({'checkpoint': {'dir': f'checkpoints/phase0/deadbeef0000/ft_un_div_lr{lr}'}}))\n"
+        "    (out / f'ft_un_div_lr{lr}.yaml').write_text(json.dumps({'checkpoint': {'dir': f'checkpoints/phase0/deadbeef0000/ft_un_div_lr{lr}'}}), encoding='utf-8')\n"
         "(out / 'run_stage2.sh').write_text(\n"
         "    '#!/usr/bin/env bash\\n'\n"
-        "    f'python train.py --config {out}/ft_un_div_lr${{LR}}.yaml --resume ck --reset-optimizer --seed 42 --suffix _s42_st2\\n'\n"
+        "    f'python train.py --config {out}/ft_un_div_lr${{LR}}.yaml --resume ck --reset-optimizer --seed 42 --suffix _s42_st2\\n',\n"
+        "    encoding='utf-8',\n"
         ")\n",
         encoding="utf-8",
     )
     (fake_sft / "phase0/warm_cache.py").write_text(
         "import json, os, sys\n"
-        "open(os.environ['CALL_LOG'], 'a').write(json.dumps(['warm_cache.py'] + sys.argv[1:]) + '\\n')\n",
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['warm_cache.py'] + sys.argv[1:]) + '\\n')\n",
         encoding="utf-8",
     )
     (fake_sft / "phase0/run_parallel.py").write_text(
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        "open(os.environ['CALL_LOG'], 'a').write(json.dumps(['run_parallel.py'] + sys.argv[1:]) + '\\n')\n"
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['run_parallel.py'] + sys.argv[1:]) + '\\n')\n"
         "args = sys.argv[1:]\n"
         "lr = args[args.index('--lr-scale') + 1]\n"
         "cwd = Path(args[args.index('--cwd') + 1])\n"
         "ck = cwd / f'checkpoints/phase0/deadbeef0000/ft_un_div_lr{lr}_s42_st2'\n"
         "ck.mkdir(parents=True, exist_ok=True)\n"
-        "(ck / 'final.pt').write_text(json.dumps({'global_step': 115000}))\n",
+        "(ck / 'final.pt').write_text(json.dumps({'global_step': 115000}), encoding='utf-8')\n",
         encoding="utf-8",
     )
     (fake_sft / "phase0/e03_collect.py").write_text(
         "import json, os, sys\n"
-        "open(os.environ['CALL_LOG'], 'a').write(json.dumps(['e03_collect.py'] + sys.argv[1:]) + '\\n')\n",
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['e03_collect.py'] + sys.argv[1:]) + '\\n')\n",
         encoding="utf-8",
     )
 
@@ -525,7 +592,7 @@ def suite(ctx):
             env["LR"] = lr_val
         r = subprocess.run(["bash", str(ctx.ROOT / "phase0/probe_run.sh")],
                            capture_output=True, text=True, timeout=120, env=env)
-        calls = [json.loads(ln) for ln in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+        calls = [json.loads(ln) for ln in log.read_text(encoding="utf-8").split("\n") if ln.strip()] if log.is_file() else []
         norm_out = re.sub(r">>> \S+", ">>> TS", r.stdout + r.stderr)
         return r.returncode, norm_out, calls
 
@@ -616,3 +683,580 @@ def suite(ctx):
     ctx.check("e06_lr_run.sh refuses an unbuilt DATA dir (read-only reuse) and writes console log",
               qlr.returncode != 0 and "REFUSED" in qlr.stdout + qlr.stderr
               and (scratch / "logs/e06_lr_console.log").is_file(), (qlr.stdout + qlr.stderr)[-400:])
+
+    # =========================================================================
+    # 5. A2 & A8: updated registered wordings, N+ with S-, ungated V, headers
+    # =========================================================================
+    rc, out = run_report(ctx, "--results", d / "r/good_disk.tsv")
+    ctx.check("A2/A8 E0.6 header, N+ French recurrence & matching, C1 subword residuals, and V beside C1",
+              rc == 0
+              and "PRE-STATED OUTCOMES (phase0/prereg_drafts.md, section E0.6; phase0/e06_decisions.json):" in out
+              and "prereg_e06_draft.md" not in out and "decisions_brief.md" not in out
+              and "the caps and the nearest-neighbour rarest-word matching change" in out
+              and "its French recurs somewhat more than R0's (N1: 4-gram recurrence 0.3744 against 0.3538)" in out
+              and "not measured" not in out
+              and out.count("what else the caps and that matching change, are not tested.") == 2
+              and "Subword coverage is not held fixed: div_narrow has 3.2% more source and 2.4% more target piece types than ft_un_rep (Decision 1)" in out
+              and "The repetitive side without its duplicate sources" in out
+              and "25,256 against 33,098 source types" in out
+              and "Subword coverage is not held fixed (div_narrow_dd has 2.9% more source and 2.3% more target piece types than rep_dedup; Decision 1)" in out
+              and "gated by neither bridge" in out
+              and "C1-beyond-coverage is reported beside it: YES" in out,
+              f"rc={rc} {out[-1800:]}")
+
+    rc, out = run_report(ctx, "--results", d / "r/n0_splus.tsv")
+    ctx.check("A2 S+ lists all unmatched properties (French word types, N1, exposure, subword coverage)",
+              rc == 0
+              and "beyond source and French word-type counts" in out
+              and "source short-n-gram recurrence (N1)" in out
+              and "pretraining exposure (38.3% against 36.8% of sources)" in out
+              and "subword coverage (A_narrow has 4.5% more source and 9.7% more target piece types than ft_un_div)" in out,
+              f"rc={rc} {out[-1000:]}")
+
+    rc, out = run_report(ctx, "--results", d / "r/ho_det.tsv")
+    ctx.check("A2 heldout_un reading includes subword coverage alongside in-domain coverage and genre/style",
+              rc == 0 and "Subword coverage, in-domain coverage and genre or style all remain open." in out,
+              f"rc={rc} {out[-1500:]}")
+
+    # A2: N+ with S- while observed P sits inside N's 95% Welch CI -> must be "not at the full gap"
+    # and Joint must emit the reversed-contrast line (S is not S0).
+    nplus_sminus = {
+        **good,
+        "R0": wide(35.00), "A_narrow": flat(34.00), "ft_un_div": flat(34.20), "ft_un_random": t(35.20),
+    }
+    rc, out = run_report(ctx, "--results", write_tsv(d / "r/nplus_sminus.tsv", nplus_sminus))
+    ctx.check("A2 N+ with S- (even when P lies inside N's 95% CI) -> N+ not at full gap & reversed Joint line",
+              rc == 0
+              and "P — HOLDS" in out and "Q2' — REPLICATES E0.5" in out
+              and "N — N+ not at the full gap" in out
+              and "S — S- (reversed)" in out
+              and "JOINT (N, S) — no joint reading offered (N+, S-)" in out
+              and "consistent with the whole gap P" not in out,
+              f"rc={rc} {out[-1200:]}")
+
+    # A2: V DETECTED reports C1-beyond-coverage beside it by its own outcome (NOT DETECTED with bound; REVERSED by direction alone)
+    rc, out = run_report(ctx, "--results", write_tsv(
+        d / "r/v_c1_null.tsv", {**good, "div_narrow": t(32.50), "ft_un_rep": flat(32.50)},
+    ))
+    v_ln = next((ln for ln in out.split("\n") if ln.startswith("V — ")), "")
+    ctx.check("A2 V DETECTED reports C1-beyond-coverage NOT DETECTED with its bound beside it",
+              rc == 0 and "Q1' — REPLICATES E0.5" in out
+              and "V — DETECTED" in v_ln
+              and "C1-beyond-coverage is reported beside it: NOT DETECTED" in v_ln
+              and "bound " in v_ln,
+              f"rc={rc} v_ln={v_ln}")
+
+    rc, out = run_report(ctx, "--results", write_tsv(
+        d / "r/v_c1_rev.tsv", {**good, "div_narrow": t(31.50), "ft_un_rep": t(32.50)},
+    ))
+    v_ln = next((ln for ln in out.split("\n") if ln.startswith("V — ")), "")
+    ctx.check("A2 V DETECTED reports C1-beyond-coverage REVERSED by direction alone (no bound)",
+              rc == 0 and "Q1' — REPLICATES E0.5" in out
+              and "V — DETECTED" in v_ln
+              and "C1-beyond-coverage is reported beside it: REVERSED" in v_ln
+              and "reported by direction alone" in v_ln and "bound " not in v_ln,
+              f"rc={rc} v_ln={v_ln}")
+
+    # =========================================================================
+    # 6. A3: validate_tsv() extra conditions, allow_sets, baseline rows, secondary test sets
+    # =========================================================================
+    rc, out = run_report(ctx, "--results", write_tsv(d / "a3/extra_e06.tsv", {**good, "ft_topk_div": t(33.0)}))
+    ctx.check("A3 extra condition outside allowed sets in E0.6 -> NO DECISION (exit 2)",
+              rc == 2 and "NO DECISION" in out and "ft_topk_div" in out, f"rc={rc} {out[-300:]}")
+
+    rc, out = run_report(ctx, "--lr", "--lr015", d / "r/good_disk.tsv", "--lr04", d / "lr/o1_04.tsv")
+    ctx.check("A3 9-set E0.6 TSV passed as --lr015 is refused (outside UN_TRIPLE)",
+              rc == 2 and "NO DECISION" in out and "unexpected condition" in out, f"rc={rc} {out[-300:]}")
+
+    lr1_bad = write_tsv(d / "a3/lr1_e05.tsv", {**good, "ft_topk_div": t(33.0)})
+    rc, out = run_report(ctx, "--lr", "--lr015", d / "lr/o1_015.tsv", "--lr04", d / "lr/o1_04.tsv", "--lr1", lr1_bad)
+    ctx.check("A3 --lr1 accepts E0.6's 9 sets (allow_sets=SETS) but refuses conditions outside SETS",
+              rc == 2 and "NO DECISION" in out and "ft_topk_div" in out, f"rc={rc} {out[-300:]}")
+
+    dup_base_news = write_tsv(d / "a3/dup_base_news.tsv", good)
+    with open(dup_base_news, "a", encoding="utf-8") as f:
+        f.write("baseline\t0\tnewstest2014\t35.32\n")
+    rc, out = run_report(ctx, "--results", dup_base_news)
+    ctx.check("A3 baseline with 2 rows on newstest2014 -> NO DECISION (exit 2)",
+              rc == 2 and "NO DECISION" in out and "baseline" in out, f"rc={rc} {out[-300:]}")
+
+    dup_base_ho = write_tsv(d / "a3/dup_base_ho.tsv", good)
+    with open(dup_base_ho, "a", encoding="utf-8") as f:
+        f.write("baseline\t0\theldout_un\t46.84\n")
+    rc, out = run_report(ctx, "--results", dup_base_ho)
+    ctx.check("A3 baseline with 2 rows on heldout_un -> NO DECISION (exit 2)",
+              rc == 2 and "NO DECISION" in out and "baseline" in out and "heldout_un" in out, f"rc={rc} {out[-300:]}")
+
+    ho_miss = {k: t(45.0) for k in good if k != "R0"}
+    rc, out = run_report(ctx, "--results", write_tsv(d / "a3/ho_miss.tsv", good, extra_ts={"heldout_un": ho_miss}))
+    ctx.check("A3 secondary test set missing a needed set -> NO DECISION (exit 2)",
+              rc == 2 and "NO DECISION" in out and "heldout_un" in out and "R0" in out, f"rc={rc} {out[-300:]}")
+
+    ho_short = {k: t(45.0) for k in good}
+    ho_short["A_narrow"] = t(45.0)[:3]
+    rc, out = run_report(ctx, "--results", write_tsv(d / "a3/ho_short.tsv", good, extra_ts={"heldout_un": ho_short}))
+    ctx.check("A3 secondary test set with 3 of 5 seeds on one set -> NO DECISION (exit 2)",
+              rc == 2 and "NO DECISION" in out and "heldout_un" in out and "3 of 5" in out, f"rc={rc} {out[-300:]}")
+
+    # =========================================================================
+    # 7. A4, A6, A7: rate-pinned logs, wrong log/count refusal, token tags, late_slope dedup
+    # =========================================================================
+    # Shared logdir with both lr0.15 (flat dev slope) and lr0.4 (steep dev slope):
+    # proves A4 (rate-pinned find_logs) and A6 (label inside [QUALIFIED (Q1(0.4)): ...]).
+    a4_dir = d / "a4_shared"
+    lr015_p = lr_tsv("a4_015", t(35.00), t(34.00), t(35.00))
+    lr04_p = lr_tsv("a4_04", t(34.50), t(33.50), t(34.50))
+    lr_tok = {"ft_un_div": 70_000_000, "ft_un_rep": 68_400_000, "ft_un_random": 70_000_000}
+    lr015_p.with_suffix(".meta.json").write_text(json.dumps({
+        "lr_scale": "0.15",
+        "budget": {f"{c} {sd}": {"applied_target_tokens": v} for c, v in lr_tok.items() for sd in (42, 1, 2, 3, 4)},
+    }), encoding="utf-8")
+    lr04_p.with_suffix(".meta.json").write_text(json.dumps({
+        "lr_scale": "0.4",
+        "budget": {f"{c} {sd}": {"applied_target_tokens": v} for c, v in lr_tok.items() for sd in (42, 1, 2, 3, 4)},
+    }), encoding="utf-8")
+    shared_ld = a4_dir / "logs"
+    shared_ld.mkdir(parents=True, exist_ok=True)
+    for cnd, v in lr_tok.items():
+        for sd in (42, 1, 2, 3, 4):
+            tr_flat = "".join(f"Step {106000 + 1000 * k} | Valid BLEU: {31.0 - 0.01 * k:.2f}\n" for k in range(10))
+            tr_steep = "".join(f"Step {106000 + 1000 * k} | Valid BLEU: {31.0 - 1.0 * k:.2f}\n" for k in range(10))
+            (shared_ld / f"{cnd}_lr0.15_s{sd}_st2.log").write_text(
+                tr_flat + f"Step 115000 | Tok(applied) {v / 1e9:.4f}B\n", encoding="utf-8"
+            )
+            (shared_ld / f"{cnd}_lr0.4_s{sd}_st2.log").write_text(
+                tr_steep + f"Step 115000 | Tok(applied) {v / 1e9:.4f}B\n", encoding="utf-8"
+            )
+    rc, out = run_report(ctx, "--lr", "--lr015", lr015_p, "--lr04", lr04_p,
+                         "--logdir015", shared_ld, "--logdir04", shared_ld)
+    q1_ln = next((ln for ln in out.split("\n") if ln.startswith("Q1 — ")), "")
+    ctx.check("A4/A6 shared logdir pins lr tag (0.15 flat immaterial, 0.4 steep QUALIFIED with rate label)",
+              rc == 0
+              and "[QUALIFIED (Q1(0.4)):" in q1_ln
+              and "[QUALIFIED (Q1(0.15)):" not in q1_ln,
+              f"rc={rc} q1_ln={q1_ln}")
+
+    # A4: wrong log count for a set (3 of 5, and 6 of 5) -> NO DECISION (exit 2) naming set & counts
+    ld_short = d / "a4_short_logs"
+    ld_short.mkdir(parents=True, exist_ok=True)
+    for sd in (42, 1, 2):
+        (ld_short / f"ft_un_r0_lr1_s{sd}_st2.log").write_text(
+            "".join(f"Step {106000 + 1000 * k} | Valid BLEU: {31.0 - 0.1 * k:.2f}\n" for k in range(10)),
+            encoding="utf-8",
+        )
+    rc, out = run_report(ctx, "--results", d / "r/good_disk.tsv", "--logdir", ld_short)
+    ctx.check("A4 3 logs for R0 when expect_seeds=5 -> NO DECISION naming R0, 3, and 5",
+              rc == 2 and "NO DECISION" in out and "R0" in out and "3" in out and "5" in out,
+              f"rc={rc} {out[-400:]}")
+
+    for sd in (3, 4, 99):
+        (ld_short / f"ft_un_r0_lr1_s{sd}_st2.log").write_text(
+            "".join(f"Step {106000 + 1000 * k} | Valid BLEU: {31.0 - 0.1 * k:.2f}\n" for k in range(10)),
+            encoding="utf-8",
+        )
+    rc, out = run_report(ctx, "--results", d / "r/good_disk.tsv", "--logdir", ld_short)
+    ctx.check("A4 6 logs for R0 when expect_seeds=5 -> NO DECISION naming R0, 6, and 5",
+              rc == 2 and "NO DECISION" in out and "R0" in out and "6" in out and "5" in out,
+              f"rc={rc} {out[-400:]}")
+
+    # A4: wrong exact count in .meta.json (3 of 5 for R0) -> NO DECISION (exit 2)
+    p_badmeta = write_tsv(d / "a4_badmeta/e06.tsv", good)
+    bad_budget = {f"{c} {sd}": {"applied_target_tokens": v}
+                  for c, v in exact_tok.items()
+                  for sd in ((42, 1, 2) if c == "ft_un_r0" else (42, 1, 2, 3, 4))}
+    p_badmeta.with_suffix(".meta.json").write_text(json.dumps({"budget": bad_budget}), encoding="utf-8")
+    rc, out = run_report(ctx, "--results", p_badmeta)
+    ctx.check("A4 3 exact counts for R0 in .meta.json when expect_seeds=5 -> NO DECISION naming R0, 3, 5",
+              rc == 2 and "NO DECISION" in out and "R0" in out and "3" in out and "5" in out,
+              f"rc={rc} {out[-400:]}")
+
+    # A6: bracketed tags always carry contrast label; imb <= 2% without dev trace still returns "not bounded";
+    # imb == 0 without dev trace returns no tag.
+    rc, out = run_report(ctx, "--results", d / "r/good_disk.tsv")
+    ctx.check("A6 missing counts tag carries contrast label",
+              rc == 0 and "[tokens applied (Q1') not reported]" in out
+              and "[tokens applied (N) not reported]" in out,
+              f"rc={rc} {out[-800:]}")
+
+    p_small_imb = write_tsv(d / "a6_small/e06.tsv", good)
+    small_tok = {**exact_tok, "ft_un_div": 70_000_000, "ft_un_div_narrow": 69_500_000, "ft_un_r0": 70_000_000,
+                 "ft_un_a_narrow": 70_000_000}
+    p_small_imb.with_suffix(".meta.json").write_text(json.dumps({
+        "budget": {f"{c} {sd}": {"applied_target_tokens": v}
+                   for c, v in small_tok.items() for sd in (42, 1, 2, 3, 4)},
+    }), encoding="utf-8")
+    rc, out = run_report(ctx, "--results", p_small_imb)
+    v_ln = next((ln for ln in out.split("\n") if ln.startswith("V — ")), "")
+    n_ln = next((ln for ln in out.split("\n") if ln.startswith("N — ")), "")
+    ctx.check("A6 small imbalance (<=2%) without dev trace emits labeled not-bounded tag; zero imbalance emits none",
+              rc == 0
+              and "[token imbalance (V) not bounded]" in v_ln
+              and "[token imbalance (N) not bounded]" not in n_ln,
+              f"rc={rc} v_ln={v_ln} n_ln={n_ln}")
+
+    # A7: late_slope() deduplicates repeated steps keeping the last value in the file
+    ld_dup = d / "a7_dup_logs"
+    ld_dup.mkdir(parents=True, exist_ok=True)
+    dup_trace = (
+        "Step 106,000 | Valid BLEU: 20.00\n"
+        "Step 106,000 | Valid BLEU: 30.00\n"
+        "Step 107,000 | Valid BLEU: 29.00\n"
+        "Step 108,000 | Valid BLEU: 28.00\n"
+        "Step 109,000 | Valid BLEU: 27.00\n"
+        "Step 110,000 | Valid BLEU: 10.00\n"
+        "Step 110,000 | Valid BLEU: 26.00\n"
+        "Step 111,000 | Valid BLEU: 25.00\n"
+        "Step 112,000 | Valid BLEU: 24.00\n"
+        "Step 113,000 | Valid BLEU: 23.00\n"
+        "Step 114,000 | Valid BLEU: 22.00\n"
+        "Step 115,000 | Valid BLEU: 21.00\n"
+    )
+    for sd in (42, 1, 2, 3, 4):
+        (ld_dup / f"ft_un_div_lr1_s{sd}_st2.log").write_text(dup_trace, encoding="utf-8")
+    got_ls = e06.late_slope(ld_dup, "ft_un_div", lr_tag="1", expect_seeds=5)
+    ctx.check("A7 late_slope() keeps last value per step (matching dev_bleu_curves)",
+              got_ls is not None and abs(got_ls[0] - (-0.001)) < 1e-12 and abs(got_ls[1] - 10000.0) < 1e-12,
+              f"got={got_ls}")
+
+    # =========================================================================
+    # 8. A5: meta.json lr_scale, same-file --lr015/--lr04, seed ids and --seeds
+    # =========================================================================
+    p_lr_bad = write_tsv(d / "a5/e06_badlr.tsv", good)
+    p_lr_bad.with_suffix(".meta.json").write_text(json.dumps({"lr_scale": "0.15"}), encoding="utf-8")
+    rc, out = run_report(ctx, "--results", p_lr_bad)
+    ctx.check("A5 E0.6 refuses .meta.json with wrong lr_scale (0.15 != 1)",
+              rc == 2 and "NO DECISION" in out and "lr_scale" in out, f"rc={rc} {out[-300:]}")
+
+    p_lr_num = write_tsv(d / "a5/e06_numlr.tsv", good)
+    p_lr_num.with_suffix(".meta.json").write_text(json.dumps({"lr_scale": "1.0"}), encoding="utf-8")
+    rc, out = run_report(ctx, "--results", p_lr_num)
+    ctx.check("A5 E0.6 accepts .meta.json lr_scale='1.0' by numeric comparison against 1",
+              rc == 0, f"rc={rc} {out[-300:]}")
+
+    p_015_wrong = lr_tsv("a5_015_wrong", t(35.00), t(34.00), t(35.00))
+    p_015_wrong.with_suffix(".meta.json").write_text(json.dumps({"lr_scale": "0.4"}), encoding="utf-8")
+    p_04_ok = lr_tsv("a5_04_ok", t(34.50), t(33.50), t(34.50))
+    p_04_ok.with_suffix(".meta.json").write_text(json.dumps({"lr_scale": 0.4}), encoding="utf-8")
+    rc, out = run_report(ctx, "--lr", "--lr015", p_015_wrong, "--lr04", p_04_ok)
+    ctx.check("A5 --lr015 refuses .meta.json with lr_scale='0.4'",
+              rc == 2 and "NO DECISION" in out and "lr_scale" in out, f"rc={rc} {out[-300:]}")
+
+    rc, out = run_report(ctx, "--lr", "--lr015", p_04_ok, "--lr04", p_04_ok)
+    ctx.check("A5 refuses when --lr015 and --lr04 are the same file",
+              rc == 2 and "NO DECISION" in out and "same file" in out, f"rc={rc} {out[-300:]}")
+
+    p_lr1_wrong = write_tsv(d / "a5/lr1_wrong.tsv", good)
+    p_lr1_wrong.with_suffix(".meta.json").write_text(json.dumps({"lr_scale": "0.4"}), encoding="utf-8")
+    rc, out = run_report(ctx, "--lr", "--lr015", d / "lr/o1_015.tsv", "--lr04", d / "lr/o1_04.tsv",
+                         "--lr1", p_lr1_wrong)
+    ctx.check("A5 --lr1 refuses .meta.json with wrong lr_scale (0.4 != 1)",
+              rc == 2 and "NO DECISION" in out and "lr_scale" in out, f"rc={rc} {out[-300:]}")
+
+    p_custom_seeds = write_tsv(d / "a5/custom_seeds.tsv", good, seeds=(10, 11, 12, 13, 14))
+    rc, out = run_report(ctx, "--results", p_custom_seeds)
+    ctx.check("A5 default expect_seeds=5 refuses seed ids other than 42,1,2,3,4",
+              rc == 2 and "NO DECISION" in out and "seed" in out, f"rc={rc} {out[-300:]}")
+
+    rc, out = run_report(ctx, "--results", p_custom_seeds, "--seeds", "10,11,12,13,14")
+    ctx.check("A5 --seeds 10,11,12,13,14 accepts matching custom seed ids",
+              rc == 0, f"rc={rc} {out[-300:]}")
+
+    p_3seed_mismatch = write_tsv(d / "a5/three_mismatch.tsv", {k: v[:3] for k, v in good.items()}, seeds=(42, 1, 2))
+    txt_mm = p_3seed_mismatch.read_text(encoding="utf-8").replace("ft_un_r0\t2\t", "ft_un_r0\t9\t", 1)
+    p_3seed_mismatch.write_text(txt_mm, encoding="utf-8")
+    rc, out = run_report(ctx, "--results", p_3seed_mismatch, "--expect-seeds", "3")
+    ctx.check("A5 mismatched seed ids across sets refused even with non-default --expect-seeds 3",
+              rc == 2 and "NO DECISION" in out and "seed" in out, f"rc={rc} {out[-300:]}")
+
+    p_3seed_ok = write_tsv(d / "a5/three_ok.tsv", {k: v[:3] for k, v in good.items()}, seeds=(42, 1, 2))
+    rc, out = run_report(ctx, "--results", p_3seed_ok, "--expect-seeds", "3")
+    ctx.check("A5 matching seed ids across all sets accepted with --expect-seeds 3",
+              rc == 0, f"rc={rc} {out[-300:]}")
+
+    rc, out = run_report(ctx, "--results", p_3seed_ok, "--seeds", "42,1,2")
+    ctx.check("A5 --seeds count disagreeing with --expect-seeds -> NO DECISION (exit 2)",
+              rc == 2 and "NO DECISION" in out and "--seeds" in out, f"rc={rc} {out[-300:]}")
+
+    # =========================================================================
+    # 9. Shell wrappers A9-A14 (e06_run.sh and e06_lr_run.sh in temporary tree)
+    # =========================================================================
+    sh_t = d / "shell_wrappers"
+    wsft, wmt, wdata, wbin, wflores = (
+        sh_t / "sft", sh_t / "mt", sh_t / "data_override", sh_t / "bin", sh_t / "flores"
+    )
+    for p in (wsft / "phase0/next/e06_dryrun_20261205", wsft / "configs", wsft / "logs", wsft / "results",
+              wmt / "checkpoints", wdata, wbin, wflores):
+        p.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ctx.ROOT / "phase0/e06_run.sh", wsft / "phase0/e06_run.sh")
+    shutil.copy2(ctx.ROOT / "phase0/e06_lr_run.sh", wsft / "phase0/e06_lr_run.sh")
+    (wsft / "phase0/e06_decisions.json").write_text('{"test": true}\n', encoding="utf-8")
+    dry_man_path = wsft / "phase0/next/e06_dryrun_20261205/dry_run_manifest.json"
+    dry_man_doc = {
+        "written": ["ft_un_div.en", "ft_un_div.fr", "NOT_FOR_TRAINING", "dry_run_manifest.json"],
+        "sha256": {"ft_un_div.en": "aaaa", "ft_un_div.fr": "bbbb", "NOT_FOR_TRAINING": "cccc"},
+    }
+    dry_man_path.write_text(json.dumps(dry_man_doc) + "\n", encoding="utf-8")
+    data_man_doc = {
+        "written": ["ft_un_div.en", "ft_un_div.fr", "manifest.json"],
+        "sha256": {"ft_un_div.en": "aaaa", "ft_un_div.fr": "bbbb"},
+    }
+    (wdata / "ft_un_div.en").write_text("hello world\n", encoding="utf-8")
+    (wdata / "ft_un_div.fr").write_text("bonjour monde\n", encoding="utf-8")
+    (wdata / "manifest.json").write_text(json.dumps(data_man_doc) + "\n", encoding="utf-8")
+    (wflores / "devtest.en").write_text("src line\n", encoding="utf-8")
+    (wflores / "devtest.fr").write_text("ref line\n", encoding="utf-8")
+    (wflores / "eng_Latn.jsonl").write_text('{"id": 0, "text": "src"}\n', encoding="utf-8")
+    (wflores / "fra_Latn.jsonl").write_text('{"id": 0, "text": "ref"}\n', encoding="utf-8")
+
+    (wbin / "nvidia-smi").write_text('#!/bin/sh\necho "0, Fake GPU, 32000 MiB, 550.0"\n', encoding="utf-8")
+    (wbin / "nvidia-smi").chmod(0o755)
+    (wbin / "df").write_text(
+        '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+        'echo "fake 600000000 0 ${FAKE_DF_KB:-600000000} 0% /"\n',
+        encoding="utf-8",
+    )
+    (wbin / "df").chmod(0o755)
+
+    (wsft / "phase0/e06_build.py").write_text(
+        "import json, os, sys\n"
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['e06_build.py'] + sys.argv[1:]) + '\\n')\n"
+        "raise SystemExit(int(os.environ.get('STUB_VERIFY_RC', '0')))\n",
+        encoding="utf-8",
+    )
+    (wsft / "phase0/probe_run.sh").write_text(
+        "#!/bin/bash\n"
+        "\"$PY\" -c 'import json, os, sys; open(os.environ[\"CALL_LOG\"], \"a\", encoding=\"utf-8\").write(json.dumps(sys.argv[1:]) + \"\\n\")' "
+        "probe_run.sh \"$PROBE\" \"${LR:-1}\"\n"
+        "if [ \"${STUB_PROBE_FAIL:-}\" = \"ALL\" ] || [ \"${STUB_PROBE_FAIL:-}\" = \"$PROBE\" ]; then\n"
+        "  exit 1\n"
+        "fi\n"
+        "mkdir -p \"$SFT/configs/phase0_${PROBE}\" \"$SFT/results\"\n"
+        "echo '#!/bin/bash' > \"$SFT/configs/phase0_${PROBE}/run_stage2.sh\"\n"
+        "printf 'stub\\n' > \"$SFT/results/${PROBE}_probe.tsv\"\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    (wsft / "phase0/probe_run.sh").chmod(0o755)
+    (wsft / "phase0/e06_decode.py").write_text(
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['e06_decode.py'] + sys.argv[1:]) + '\\n')\n"
+        "args = sys.argv[1:]\n"
+        "out = Path(args[args.index('--out') + 1])\n"
+        "out.mkdir(parents=True, exist_ok=True)\n"
+        "(out / 'outputs_manifest.json').write_text('{\"complete\": true}\\n', encoding='utf-8')\n"
+        "raise SystemExit(int(os.environ.get('STUB_DECODE_RC', '0')))\n",
+        encoding="utf-8",
+    )
+    (wsft / "phase0/e06_secondary.py").write_text(
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['e06_secondary.py'] + sys.argv[1:]) + '\\n')\n"
+        "args = sys.argv[1:]\n"
+        "out = Path(args[args.index('--out') + 1])\n"
+        "out.parent.mkdir(parents=True, exist_ok=True)\n"
+        "out.write_text('{\"deciding\": false}\\n', encoding='utf-8')\n"
+        "print('secondary ok')\n"
+        "raise SystemExit(int(os.environ.get('STUB_SEC_RC', '0')))\n",
+        encoding="utf-8",
+    )
+    (wsft / "phase0/e06_report.py").write_text(
+        "import json, os, sys\n"
+        "open(os.environ['CALL_LOG'], 'a', encoding='utf-8').write(json.dumps(['e06_report.py'] + sys.argv[1:]) + '\\n')\n"
+        "print('report ok')\n"
+        "raise SystemExit(int(os.environ.get('STUB_REPORT_RC', '0')))\n",
+        encoding="utf-8",
+    )
+
+    def run_wrapper(script_name, extra_env=None, clean=True):
+        if clean:
+            for sub in ("results", "configs", "logs"):
+                shutil.rmtree(wsft / sub, ignore_errors=True)
+                (wsft / sub).mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(wmt / "checkpoints", ignore_errors=True)
+            (wmt / "checkpoints").mkdir(parents=True, exist_ok=True)
+        clog = sh_t / f"calls_{script_name}.jsonl"
+        clog.unlink(missing_ok=True)
+        env = {
+            "PATH": f"{wbin}:/usr/bin:/bin:/usr/local/bin",
+            "HOME": str(sh_t),
+            "SFT": str(wsft),
+            "MT": str(wmt),
+            "DATA": str(wdata),
+            "PY": ctx.PY,
+            "CALL_LOG": str(clog),
+        }
+        if extra_env:
+            env.update(extra_env)
+        r = subprocess.run(["bash", str(wsft / "phase0" / script_name)],
+                           capture_output=True, text=True, timeout=120, env=env)
+        calls = ([json.loads(ln) for ln in clog.read_text(encoding="utf-8").split("\n") if ln.strip()]
+                 if clog.is_file() else [])
+        return r.returncode, r.stdout + r.stderr, calls
+
+    # A9(a): wrong DECISIONS sha256 refused in e06_run.sh
+    rc, out, calls = run_wrapper("e06_run.sh", {"FLORES_DIR": str(wflores)})
+    ctx.check("A9(a) e06_run.sh refuses wrong DECISIONS sha256 before build or training",
+              rc != 0 and "REFUSED" in out and "DECISIONS" in out and not calls,
+              f"rc={rc} calls={calls} out={out[-400:]}")
+
+    # A9(a): wrong DRY_RUN_MANIFEST sha256 refused in e06_lr_run.sh
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {"FLORES_DIR": str(wflores)})
+    ctx.check("A9(a) e06_lr_run.sh refuses wrong DRY_RUN_MANIFEST sha256 before training",
+              rc != 0 and "REFUSED" in out and "DRY_RUN_MANIFEST" in out
+              and not any(c[0] == "probe_run.sh" for c in calls),
+              f"rc={rc} calls={calls} out={out[-400:]}")
+
+    # A9(a) + A13 + A14: ALLOW_UNPINNED=1 accepted, echoed loudly into e06_box.txt, runs secondary,
+    # packs overridden DATA & secondary files, and prints final checklist.
+    rc, out, calls = run_wrapper("e06_run.sh", {"ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores)})
+    box_txt = (wsft / "results/e06_box.txt").read_text(encoding="utf-8") if (wsft / "results/e06_box.txt").is_file() else ""
+    art_names = []
+    if (wsft / "results/e06_artifacts.tar.gz").is_file():
+        with tarfile.open(wsft / "results/e06_artifacts.tar.gz", "r:gz") as tf:
+            art_names = tf.getnames()
+    ctx.check("A9/A13/A14 e06_run.sh ALLOW_UNPINNED=1 logs to e06_box.txt, runs secondary, packs overridden DATA, prints checklist",
+              rc == 0 and "ALLOW_UNPINNED=1" in box_txt
+              and any(c[0] == "e06_decode.py" and "--flores-src" in c for c in calls)
+              and any(c[0] == "e06_secondary.py" for c in calls)
+              and any(c[0] == "e06_report.py" for c in calls)
+              and any(n.endswith("data_override/manifest.json") for n in art_names)
+              and any(n.endswith("results/e06_secondary.json") for n in art_names)
+              and any(n.endswith("results/e06_secondary.txt") for n in art_names)
+              and any("e06_outputs" in n for n in art_names)
+              and "phase0/e06_metrics_run.sh" in out,
+              f"rc={rc} calls={calls} art={art_names[:15]} out={out[-500:]}")
+
+    # A9(c): $DATA/manifest.json sha256 mismatch against dry_run_manifest refused in BOTH run scripts
+    (wdata / "manifest.json").write_text(json.dumps({
+        "written": ["ft_un_div.en", "ft_un_div.fr", "manifest.json"],
+        "sha256": {"ft_un_div.en": "dead", "ft_un_div.fr": "bbbb"},
+    }) + "\n", encoding="utf-8")
+    rc, out, calls = run_wrapper("e06_run.sh", {"ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores)})
+    ctx.check("A9(c) e06_run.sh refuses pre-verified DATA whose manifest.json disagrees with dry_run_manifest",
+              rc != 0 and "REFUSED" in out and "ft_un_div.en" in out
+              and not any(c[0] == "probe_run.sh" for c in calls),
+              f"rc={rc} calls={calls} out={out[-400:]}")
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {"ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores)})
+    ctx.check("A9(c) e06_lr_run.sh refuses DATA whose manifest.json disagrees with dry_run_manifest",
+              rc != 0 and "REFUSED" in out and "ft_un_div.en" in out
+              and not any(c[0] == "probe_run.sh" for c in calls),
+              f"rc={rc} calls={calls} out={out[-400:]}")
+    (wdata / "manifest.json").write_text(json.dumps(data_man_doc) + "\n", encoding="utf-8")
+
+    # A12: missing FLORES refused; .jsonl refused; ALLOW_NO_FLORES=1 accepted with warning in BOTH scripts
+    for scr in ("e06_run.sh", "e06_lr_run.sh"):
+        rc, out, calls = run_wrapper(scr, {"ALLOW_UNPINNED": "1"})
+        ctx.check(f"A12 {scr} refuses missing FLORES+ devtest before training",
+                  rc != 0 and "REFUSED" in out and "FLORES" in out
+                  and not any(c[0] == "probe_run.sh" for c in calls),
+                  f"rc={rc} calls={calls} out={out[-400:]}")
+        rc, out, calls = run_wrapper(scr, {
+            "ALLOW_UNPINNED": "1",
+            "FLORES_SRC": str(wflores / "eng_Latn.jsonl"),
+            "FLORES_REF": str(wflores / "fra_Latn.jsonl"),
+        })
+        ctx.check(f"A12 {scr} refuses .jsonl FLORES files before training",
+                  rc != 0 and "REFUSED" in out and ".jsonl" in out
+                  and not any(c[0] == "probe_run.sh" for c in calls),
+                  f"rc={rc} calls={calls} out={out[-400:]}")
+        rc, out, calls = run_wrapper(scr, {"ALLOW_UNPINNED": "1", "ALLOW_NO_FLORES": "1"})
+        ctx.check(f"A12 {scr} accepts ALLOW_NO_FLORES=1 with warning and skips --flores-src",
+                  rc == 0 and "WARNING: ALLOW_NO_FLORES=1" in out
+                  and any(c[0] == "e06_decode.py" and "--flores-src" not in c for c in calls),
+                  f"rc={rc} calls={calls} out={out[-500:]}")
+
+    # A11: failed probe_run.sh skips decode, secondary, and report; still packs artifacts; exits non-zero
+    rc, out, calls = run_wrapper("e06_run.sh", {
+        "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores), "STUB_PROBE_FAIL": "e06",
+    })
+    ctx.check("A11 e06_run.sh skips decode, secondary, and report after failed probe_run.sh; still packs",
+              rc != 0
+              and "SKIPPING e06_decode.py" in out and "SKIPPING e06_report.py" in out
+              and not any(c[0] in ("e06_decode.py", "e06_secondary.py", "e06_report.py") for c in calls)
+              and (wsft / "results/e06_artifacts.tar.gz").is_file(),
+              f"rc={rc} calls={calls} out={out[-500:]}")
+
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {
+        "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores), "STUB_PROBE_FAIL": "e06lr015",
+    })
+    dec_probes = [c[c.index("--probe-name") + 1] for c in calls if c[0] == "e06_decode.py"]
+    ctx.check("A11 e06_lr_run.sh skips decode for failed rate only, skips report, still packs",
+              rc != 0 and dec_probes == ["e06lr04"]
+              and "SKIPPING e06_decode.py for e06lr015" in out
+              and "SKIPPING e06_report.py --lr" in out
+              and not any(c[0] == "e06_report.py" for c in calls)
+              and (wsft / "results/e06_lr_artifacts.tar.gz").is_file(),
+              f"rc={rc} dec_probes={dec_probes} calls={calls} out={out[-500:]}")
+
+    # A14: failure in e06_secondary.py exits non-zero but does NOT stop report or packing
+    for scr, art_nm in (("e06_run.sh", "e06_artifacts.tar.gz"), ("e06_lr_run.sh", "e06_lr_artifacts.tar.gz")):
+        rc, out, calls = run_wrapper(scr, {
+            "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores), "STUB_SEC_RC": "1",
+        })
+        ctx.check(f"A14 {scr} e06_secondary.py failure exits non-zero but still runs report and packs",
+                  rc != 0 and any(c[0] == "e06_secondary.py" for c in calls)
+                  and any(c[0] == "e06_report.py" for c in calls)
+                  and (wsft / "results" / art_nm).is_file()
+                  and "phase0/e06_metrics_run.sh" in out,
+                  f"rc={rc} calls={calls} out={out[-500:]}")
+
+    # A13: E06_LR1_RESULTS missing or empty refused in e06_lr_run.sh
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {
+        "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores),
+        "E06_LR1_RESULTS": str(sh_t / "nonexistent_lr1.tsv"),
+    })
+    ctx.check("A13 e06_lr_run.sh refuses explicitly set but missing E06_LR1_RESULTS",
+              rc != 0 and "REFUSED" in out and "E06_LR1_RESULTS" in out
+              and not any(c[0] == "probe_run.sh" for c in calls),
+              f"rc={rc} calls={calls} out={out[-400:]}")
+
+    empty_lr1 = sh_t / "empty_lr1.tsv"
+    empty_lr1.write_text("", encoding="utf-8")
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {
+        "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores),
+        "E06_LR1_RESULTS": str(empty_lr1),
+    })
+    ctx.check("A13 e06_lr_run.sh refuses explicitly set but empty E06_LR1_RESULTS",
+              rc != 0 and "REFUSED" in out and "E06_LR1_RESULTS" in out
+              and not any(c[0] == "probe_run.sh" for c in calls),
+              f"rc={rc} calls={calls} out={out[-400:]}")
+
+    # A13: exact finished-run counting ignores stray stage-1 or unknown-condition checkpoints
+    for sub in ("results", "configs", "logs"):
+        shutil.rmtree(wsft / sub, ignore_errors=True)
+        (wsft / sub).mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(wmt / "checkpoints", ignore_errors=True)
+    (wsft / "configs/phase0_e06lr015").mkdir(parents=True, exist_ok=True)
+    (wsft / "configs/phase0_e06lr015/matrix.json").write_text('{"controls_sha": "deadbeef0000"}\n', encoding="utf-8")
+    ck_root = wmt / "checkpoints/phase0/deadbeef0000"
+    for stray_nm in [f"ft_un_div_lr0.15_s{i}_st1" for i in range(5)] + [f"ft_other_lr0.15_s{i}_st2" for i in range(5)]:
+        (ck_root / stray_nm).mkdir(parents=True, exist_ok=True)
+        (ck_root / stray_nm / "final.pt").write_text("x", encoding="utf-8")
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {
+        "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores), "FAKE_DF_KB": "90000000",
+    }, clean=False)
+    ctx.check("A13 disk check ignores stray st1/other-condition checkpoints (30 runs remaining -> 100 GB > 85 GB)",
+              rc != 0 and "NOT ENOUGH DISK" in out and "30 runs remaining" in out
+              and not any(c[0] == "probe_run.sh" for c in calls),
+              f"rc={rc} calls={calls} out={out[-400:]}")
+
+    for sd in (42, 1, 2, 3, 4):
+        real_ck = ck_root / f"ft_un_div_lr0.15_s{sd}_st2"
+        real_ck.mkdir(parents=True, exist_ok=True)
+        (real_ck / "final.pt").write_text("x", encoding="utf-8")
+    rc, out, calls = run_wrapper("e06_lr_run.sh", {
+        "ALLOW_UNPINNED": "1", "FLORES_DIR": str(wflores), "FAKE_DF_KB": "90000000",
+    }, clean=False)
+    lr_art_names = []
+    if (wsft / "results/e06_lr_artifacts.tar.gz").is_file():
+        with tarfile.open(wsft / "results/e06_lr_artifacts.tar.gz", "r:gz") as tf:
+            lr_art_names = tf.getnames()
+    ctx.check("A13/A14 5 real finished runs lower need to 85 GB (passes), and e06_lr_artifacts packs overridden DATA manifest & secondaries",
+              rc == 0
+              and any(n.endswith("data_override/manifest.json") for n in lr_art_names)
+              and any(n.endswith("results/e06lr015_secondary.json") for n in lr_art_names)
+              and any(n.endswith("results/e06lr04_secondary.json") for n in lr_art_names)
+              and any("e06lr015_outputs" in n for n in lr_art_names)
+              and any("e06lr04_outputs" in n for n in lr_art_names),
+              f"rc={rc} lr_art={lr_art_names[:15]} out={out[-400:]}")

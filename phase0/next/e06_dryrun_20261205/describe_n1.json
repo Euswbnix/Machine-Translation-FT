@@ -1,0 +1,885 @@
+{
+ "for_training": false,
+ "what": "Addition N1: descriptive n-gram and unigram-entropy covariates of every set; reported only, matching nothing",
+ "from": "runs/dryrun_20261205",
+ "from_kind": "dry_run",
+ "from_record": "dry_run_manifest.json",
+ "from_record_sha256": "89dc68796dc324f9c52f1c0faa1fb825cb73bbc377ebdc06ad64cd7e13e625d9",
+ "built_with": {
+  "python": "3.14.3",
+  "unidata_version": "16.0.0",
+  "numpy": "2.4.5",
+  "machine": "arm64"
+ },
+ "ns": [
+  1,
+  2,
+  3,
+  4,
+  8
+ ],
+ "definitions": {
+  "tokens": "lowercased \\w+ (re.compile(r'\\w+', re.UNICODE), matching e06_build.toks)",
+  "ttr": "distinct n-grams / n-gram occurrences across the set (rows shorter than n contribute none); null if 0 occurrences",
+  "recurrence_share": "fraction of n-gram occurrences whose n-gram also occurs in at least one other row of the same set (row document frequency >= 2); null if 0 occurrences",
+  "unigram_entropy_bits": "Shannon entropy in bits (-sum p log2 p) over the set's unigram token frequencies; null if 0 tokens",
+  "hashing": "n = 1 uses exact token strings; n in {2, 3, 4, 8} hashes ' '.join(tokens) with 64-bit blake2b (same hash as e06_build.gram_key)"
+ },
+ "sets": {
+  "ft_un_div": {
+   "draft_name": "ft_un_div",
+   "parent": "ft_topk",
+   "rows": 214489,
+   "source": {
+    "file": "ft_un_div.en",
+    "sha256": "51d9ec1157c58591a7b25b2a1bde52e9dc93342a34c55e55547f0e3857ba94da",
+    "rows": 214489,
+    "tokens": 5606498,
+    "types": 33874,
+    "unigram_entropy_bits": 9.692477007245065,
+    "ngrams": {
+     "1": {
+      "occurrences": 5606498,
+      "types": 33874,
+      "ttr": 0.00604191778896559,
+      "recurring_occurrences": 5594203,
+      "recurrence_share": 0.9978070089385567
+     },
+     "2": {
+      "occurrences": 5392009,
+      "types": 786654,
+      "ttr": 0.14589256063927192,
+      "recurring_occurrences": 4897382,
+      "recurrence_share": 0.9082666590504578
+     },
+     "3": {
+      "occurrences": 5177520,
+      "types": 2471527,
+      "ttr": 0.47735730620065203,
+      "recurring_occurrences": 3214268,
+      "recurrence_share": 0.6208122807830776
+     },
+     "4": {
+      "occurrences": 4963031,
+      "types": 3776952,
+      "ttr": 0.7610172090402014,
+      "recurring_occurrences": 1563864,
+      "recurrence_share": 0.3151026056456226
+     },
+     "8": {
+      "occurrences": 4105075,
+      "types": 4105075,
+      "ttr": 1.0,
+      "recurring_occurrences": 0,
+      "recurrence_share": 0.0
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_div.fr",
+    "sha256": "1957872adf3f96b8e7fe551eeeae42bbd38f03811511e013f9017b65b954a7e1",
+    "rows": 214489,
+    "tokens": 6656806,
+    "types": 43420,
+    "unigram_entropy_bits": 9.587569889182024,
+    "ngrams": {
+     "1": {
+      "occurrences": 6656806,
+      "types": 43420,
+      "ttr": 0.006522647648136358,
+      "recurring_occurrences": 6641465,
+      "recurrence_share": 0.9976954413272672
+     },
+     "2": {
+      "occurrences": 6442317,
+      "types": 716407,
+      "ttr": 0.11120331396297325,
+      "recurring_occurrences": 6005580,
+      "recurrence_share": 0.93220808600384
+     },
+     "3": {
+      "occurrences": 6227828,
+      "types": 2316380,
+      "ttr": 0.37194026553077575,
+      "recurring_occurrences": 4473085,
+      "recurrence_share": 0.7182415763569578
+     },
+     "4": {
+      "occurrences": 6013339,
+      "types": 3893667,
+      "ttr": 0.6475049884930818,
+      "recurring_occurrences": 2656599,
+      "recurrence_share": 0.4417843397819414
+     },
+     "8": {
+      "occurrences": 5155393,
+      "types": 5084545,
+      "ttr": 0.9862574977310168,
+      "recurring_occurrences": 112335,
+      "recurrence_share": 0.0217898034155689
+     }
+    }
+   }
+  },
+  "ft_un_rep": {
+   "draft_name": "ft_un_rep",
+   "parent": "ft_topk",
+   "rows": 214489,
+   "source": {
+    "file": "ft_un_rep.en",
+    "sha256": "940cde0f051d6b473c55a6771af64900a20c9c52d66e1a4772e18a5bf9cafe68",
+    "rows": 214489,
+    "tokens": 5606498,
+    "types": 25134,
+    "unigram_entropy_bits": 9.275989868160126,
+    "ngrams": {
+     "1": {
+      "occurrences": 5606498,
+      "types": 25134,
+      "ttr": 0.004483012390265724,
+      "recurring_occurrences": 5600046,
+      "recurrence_share": 0.9988491924905708
+     },
+     "2": {
+      "occurrences": 5392009,
+      "types": 471309,
+      "ttr": 0.08740879327167295,
+      "recurring_occurrences": 5169210,
+      "recurrence_share": 0.9586797796517031
+     },
+     "3": {
+      "occurrences": 5177520,
+      "types": 1410711,
+      "ttr": 0.2724684791174153,
+      "recurring_occurrences": 4331503,
+      "recurrence_share": 0.8365980237642733
+     },
+     "4": {
+      "occurrences": 4963031,
+      "types": 2207980,
+      "ttr": 0.4448853936233725,
+      "recurring_occurrences": 3458247,
+      "recurrence_share": 0.6968014102672339
+     },
+     "8": {
+      "occurrences": 4105075,
+      "types": 3064694,
+      "ttr": 0.7465622430771667,
+      "recurring_occurrences": 1613787,
+      "recurrence_share": 0.3931199795375237
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_rep.fr",
+    "sha256": "9373be1fc7afb86a1b5ebf76d7cb567bde0ef349443ca9c3c6a87c175185edbd",
+    "rows": 214489,
+    "tokens": 6576020,
+    "types": 32771,
+    "unigram_entropy_bits": 9.312616282507754,
+    "ngrams": {
+     "1": {
+      "occurrences": 6576020,
+      "types": 32771,
+      "ttr": 0.004983409417854569,
+      "recurring_occurrences": 6567320,
+      "recurrence_share": 0.9986770113229583
+     },
+     "2": {
+      "occurrences": 6361531,
+      "types": 471160,
+      "ttr": 0.0740639320943339,
+      "recurring_occurrences": 6131505,
+      "recurrence_share": 0.9638410942271601
+     },
+     "3": {
+      "occurrences": 6147042,
+      "types": 1473399,
+      "ttr": 0.23969235934942368,
+      "recurring_occurrences": 5242997,
+      "recurrence_share": 0.852930075961739
+     },
+     "4": {
+      "occurrences": 5932553,
+      "types": 2507901,
+      "ttr": 0.42273554066857894,
+      "recurring_occurrences": 4173496,
+      "recurrence_share": 0.7034907231338683
+     },
+     "8": {
+      "occurrences": 5074602,
+      "types": 3891407,
+      "ttr": 0.7668398428093474,
+      "recurring_occurrences": 1795488,
+      "recurrence_share": 0.3538184866517611
+     }
+    }
+   }
+  },
+  "ft_un_random": {
+   "draft_name": "ft_un_random",
+   "parent": "ft_random",
+   "rows": 214489,
+   "source": {
+    "file": "ft_un_random.en",
+    "sha256": "80fa6aea32f342cc43adec8e66063f8f08c20b6e3b66a60b0bfd7baf3e35c59c",
+    "rows": 214489,
+    "tokens": 5606498,
+    "types": 58441,
+    "unigram_entropy_bits": 9.914182708516442,
+    "ngrams": {
+     "1": {
+      "occurrences": 5606498,
+      "types": 58441,
+      "ttr": 0.010423797529224125,
+      "recurring_occurrences": 5579201,
+      "recurrence_share": 0.9951311852782254
+     },
+     "2": {
+      "occurrences": 5392009,
+      "types": 965572,
+      "ttr": 0.1790746269154966,
+      "recurring_occurrences": 4747118,
+      "recurrence_share": 0.8803987530436244
+     },
+     "3": {
+      "occurrences": 5177520,
+      "types": 2639384,
+      "ttr": 0.5097776541664735,
+      "recurring_occurrences": 3016053,
+      "recurrence_share": 0.5825285078570436
+     },
+     "4": {
+      "occurrences": 4963031,
+      "types": 3743899,
+      "ttr": 0.75435736750385,
+      "recurring_occurrences": 1568744,
+      "recurrence_share": 0.31608587574810637
+     },
+     "8": {
+      "occurrences": 4105075,
+      "types": 3947687,
+      "ttr": 0.9616601401923229,
+      "recurring_occurrences": 230039,
+      "recurrence_share": 0.05603770942065614
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_random.fr",
+    "sha256": "1b54a882d989153697417b1f4b2300b81500acac258e29c542776d39a32094c0",
+    "rows": 214489,
+    "tokens": 6661746,
+    "types": 70046,
+    "unigram_entropy_bits": 9.81793346053493,
+    "ngrams": {
+     "1": {
+      "occurrences": 6661746,
+      "types": 70046,
+      "ttr": 0.010514660871189024,
+      "recurring_occurrences": 6630368,
+      "recurrence_share": 0.9952898234186653
+     },
+     "2": {
+      "occurrences": 6447257,
+      "types": 884858,
+      "ttr": 0.1372456534616194,
+      "recurring_occurrences": 5872315,
+      "recurrence_share": 0.9108237813383273
+     },
+     "3": {
+      "occurrences": 6232768,
+      "types": 2563300,
+      "ttr": 0.4112618984053313,
+      "recurring_occurrences": 4227612,
+      "recurrence_share": 0.6782880415250495
+     },
+     "4": {
+      "occurrences": 6018279,
+      "types": 4029595,
+      "ttr": 0.669559354094418,
+      "recurring_occurrences": 2486999,
+      "recurrence_share": 0.41324089494687766
+     },
+     "8": {
+      "occurrences": 5160444,
+      "types": 4925237,
+      "ttr": 0.9544211699613444,
+      "recurring_occurrences": 334943,
+      "recurrence_share": 0.06490584918662037
+     }
+    }
+   }
+  },
+  "ft_un_r0": {
+   "draft_name": "R0",
+   "parent": "ft_random",
+   "rows": 214489,
+   "source": {
+    "file": "ft_un_r0.en",
+    "sha256": "d7df8cce7cecf2019991d418decf7b23f3939647d774010dbd929fd045bd3ecd",
+    "rows": 214489,
+    "tokens": 5606498,
+    "types": 62000,
+    "unigram_entropy_bits": 10.035204312911766,
+    "ngrams": {
+     "1": {
+      "occurrences": 5606498,
+      "types": 62000,
+      "ttr": 0.011058596649815981,
+      "recurring_occurrences": 5577024,
+      "recurrence_share": 0.9947428858442472
+     },
+     "2": {
+      "occurrences": 5392009,
+      "types": 1062506,
+      "ttr": 0.1970519707960428,
+      "recurring_occurrences": 4669833,
+      "recurrence_share": 0.8660655054544605
+     },
+     "3": {
+      "occurrences": 5177520,
+      "types": 2933532,
+      "ttr": 0.5665901821721596,
+      "recurring_occurrences": 2725717,
+      "recurrence_share": 0.5264522396823189
+     },
+     "4": {
+      "occurrences": 4963031,
+      "types": 4126342,
+      "ttr": 0.8314157215620858,
+      "recurring_occurrences": 1131448,
+      "recurrence_share": 0.2279752030563581
+     },
+     "8": {
+      "occurrences": 4105075,
+      "types": 4105075,
+      "ttr": 1.0,
+      "recurring_occurrences": 0,
+      "recurrence_share": 0.0
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_r0.fr",
+    "sha256": "335ddc52ba2171a821b004234ee37f5a723851ca53daeba07e91bd310a984ff9",
+    "rows": 214489,
+    "tokens": 6716886,
+    "types": 73632,
+    "unigram_entropy_bits": 9.879342932450525,
+    "ngrams": {
+     "1": {
+      "occurrences": 6716886,
+      "types": 73632,
+      "ttr": 0.010962222672827855,
+      "recurring_occurrences": 6683243,
+      "recurrence_share": 0.9949912801854908
+     },
+     "2": {
+      "occurrences": 6502397,
+      "types": 955622,
+      "ttr": 0.14696457321815323,
+      "recurring_occurrences": 5873198,
+      "recurrence_share": 0.9032358374919279
+     },
+     "3": {
+      "occurrences": 6287908,
+      "types": 2801399,
+      "ttr": 0.44552162658868416,
+      "recurring_occurrences": 4060776,
+      "recurrence_share": 0.6458071587561396
+     },
+     "4": {
+      "occurrences": 6073419,
+      "types": 4397135,
+      "ttr": 0.7239966483458493,
+      "recurring_occurrences": 2148817,
+      "recurrence_share": 0.35380680964050065
+     },
+     "8": {
+      "occurrences": 5215585,
+      "types": 5168608,
+      "ttr": 0.9909929566865462,
+      "recurring_occurrences": 73475,
+      "recurrence_share": 0.014087585572855202
+     }
+    }
+   }
+  },
+  "ft_un_a_narrow": {
+   "draft_name": "A_narrow",
+   "parent": "ft_random",
+   "rows": 214489,
+   "source": {
+    "file": "ft_un_a_narrow.en",
+    "sha256": "a3741189ff7cc3a81b2e94229ce999e922699672a66940b0db1aae3d2bfdf780",
+    "rows": 214489,
+    "tokens": 5606498,
+    "types": 33562,
+    "unigram_entropy_bits": 9.846156417092699,
+    "ngrams": {
+     "1": {
+      "occurrences": 5606498,
+      "types": 33562,
+      "ttr": 0.005986268076792322,
+      "recurring_occurrences": 5598534,
+      "recurrence_share": 0.998579505423885
+     },
+     "2": {
+      "occurrences": 5392009,
+      "types": 946937,
+      "ttr": 0.17561858669004446,
+      "recurring_occurrences": 4774543,
+      "recurrence_share": 0.8854849834264
+     },
+     "3": {
+      "occurrences": 5177520,
+      "types": 2805995,
+      "ttr": 0.5419573463743259,
+      "recurring_occurrences": 2866159,
+      "recurrence_share": 0.5535775815448323
+     },
+     "4": {
+      "occurrences": 4963031,
+      "types": 4052110,
+      "ttr": 0.8164587325769272,
+      "recurring_occurrences": 1225901,
+      "recurrence_share": 0.24700651678379604
+     },
+     "8": {
+      "occurrences": 4105075,
+      "types": 4105075,
+      "ttr": 1.0,
+      "recurring_occurrences": 0,
+      "recurrence_share": 0.0
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_a_narrow.fr",
+    "sha256": "dba78881d1c30e7a084f294bc9f24e2ff24e5861f01e72f27d1032b655ad1be6",
+    "rows": 214489,
+    "tokens": 6715356,
+    "types": 44018,
+    "unigram_entropy_bits": 9.728237790369992,
+    "ngrams": {
+     "1": {
+      "occurrences": 6715356,
+      "types": 44018,
+      "ttr": 0.0065548274730334475,
+      "recurring_occurrences": 6705004,
+      "recurrence_share": 0.9984584584942332
+     },
+     "2": {
+      "occurrences": 6500867,
+      "types": 853708,
+      "ttr": 0.13132217594976178,
+      "recurring_occurrences": 5962752,
+      "recurrence_share": 0.917224117952267
+     },
+     "3": {
+      "occurrences": 6286378,
+      "types": 2665969,
+      "ttr": 0.4240866521230508,
+      "recurring_occurrences": 4199080,
+      "recurrence_share": 0.667964923521939
+     },
+     "4": {
+      "occurrences": 6071889,
+      "types": 4290271,
+      "ttr": 0.7065792869401928,
+      "recurring_occurrences": 2273078,
+      "recurrence_share": 0.3743609278759872
+     },
+     "8": {
+      "occurrences": 5214021,
+      "types": 5163106,
+      "ttr": 0.9902349837102689,
+      "recurring_occurrences": 79267,
+      "recurrence_share": 0.015202662206385437
+     }
+    }
+   }
+  },
+  "ft_un_rep_dedup": {
+   "draft_name": "rep_dedup",
+   "parent": "ft_topk",
+   "rows": 198333,
+   "source": {
+    "file": "ft_un_rep_dedup.en",
+    "sha256": "d82e85fb0b0ba4ff366d9d4c9957f5871e6ad3b4b37e5fdc606536a86b615e5e",
+    "rows": 198333,
+    "tokens": 5242970,
+    "types": 25256,
+    "unigram_entropy_bits": 9.27076218366241,
+    "ngrams": {
+     "1": {
+      "occurrences": 5242970,
+      "types": 25256,
+      "ttr": 0.004817117015737263,
+      "recurring_occurrences": 5235738,
+      "recurrence_share": 0.9986206291472199
+     },
+     "2": {
+      "occurrences": 5044637,
+      "types": 475861,
+      "ttr": 0.09433007766465655,
+      "recurring_occurrences": 4799177,
+      "recurrence_share": 0.9513423859833721
+     },
+     "3": {
+      "occurrences": 4846304,
+      "types": 1428289,
+      "ttr": 0.2947171700330809,
+      "recurring_occurrences": 3916459,
+      "recurrence_share": 0.8081331670485384
+     },
+     "4": {
+      "occurrences": 4647971,
+      "types": 2239232,
+      "ttr": 0.4817654843371441,
+      "recurring_occurrences": 2998304,
+      "recurrence_share": 0.6450780351254343
+     },
+     "8": {
+      "occurrences": 3854639,
+      "types": 3116590,
+      "ttr": 0.8085296703530473,
+      "recurring_occurrences": 1149520,
+      "recurrence_share": 0.298217290905841
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_rep_dedup.fr",
+    "sha256": "2927fdb3202416c75b93a5bfaee41f914abb2e4878c700ca8e36fd0b8acfd94c",
+    "rows": 198333,
+    "tokens": 6131873,
+    "types": 32759,
+    "unigram_entropy_bits": 9.313756215781286,
+    "ngrams": {
+     "1": {
+      "occurrences": 6131873,
+      "types": 32759,
+      "ttr": 0.005342413321345696,
+      "recurring_occurrences": 6122410,
+      "recurrence_share": 0.9984567521212524
+     },
+     "2": {
+      "occurrences": 5933540,
+      "types": 470816,
+      "ttr": 0.07934824742059546,
+      "recurring_occurrences": 5688397,
+      "recurrence_share": 0.9586852030996673
+     },
+     "3": {
+      "occurrences": 5735207,
+      "types": 1471137,
+      "ttr": 0.25650983478015704,
+      "recurring_occurrences": 4776964,
+      "recurrence_share": 0.8329191954187529
+     },
+     "4": {
+      "occurrences": 5536874,
+      "types": 2502071,
+      "ttr": 0.45189234936536393,
+      "recurring_occurrences": 3678722,
+      "recurrence_share": 0.6644041385084797
+     },
+     "8": {
+      "occurrences": 4743545,
+      "types": 3868664,
+      "ttr": 0.8155638873458563,
+      "recurring_occurrences": 1317479,
+      "recurrence_share": 0.2777414359935449
+     }
+    }
+   }
+  },
+  "ft_un_div_dd": {
+   "draft_name": "div_dd",
+   "parent": "ft_topk",
+   "rows": 198333,
+   "source": {
+    "file": "ft_un_div_dd.en",
+    "sha256": "881c4975b302eb3fc122e9b91ef2a69af2f72cbafbbc2209683ce18f8d33026f",
+    "rows": 198333,
+    "tokens": 5242970,
+    "types": 33098,
+    "unigram_entropy_bits": 9.686877435830464,
+    "ngrams": {
+     "1": {
+      "occurrences": 5242970,
+      "types": 33098,
+      "ttr": 0.006312834137902753,
+      "recurring_occurrences": 5230959,
+      "recurrence_share": 0.9977091228826409
+     },
+     "2": {
+      "occurrences": 5044637,
+      "types": 752493,
+      "ttr": 0.14916692717434377,
+      "recurring_occurrences": 4570380,
+      "recurrence_share": 0.9059878837664633
+     },
+     "3": {
+      "occurrences": 4846304,
+      "types": 2341511,
+      "ttr": 0.4831539664040886,
+      "recurring_occurrences": 2982656,
+      "recurrence_share": 0.6154496292432337
+     },
+     "4": {
+      "occurrences": 4647971,
+      "types": 3557585,
+      "ttr": 0.7654060234024695,
+      "recurring_occurrences": 1441099,
+      "recurrence_share": 0.31004905151086354
+     },
+     "8": {
+      "occurrences": 3854639,
+      "types": 3854639,
+      "ttr": 1.0,
+      "recurring_occurrences": 0,
+      "recurrence_share": 0.0
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_div_dd.fr",
+    "sha256": "39a82704d4f90830361b4379764af553c8045d2759cc66a2fc30b2aaa6b0be2c",
+    "rows": 198333,
+    "tokens": 6219966,
+    "types": 42369,
+    "unigram_entropy_bits": 9.584900040588538,
+    "ngrams": {
+     "1": {
+      "occurrences": 6219966,
+      "types": 42369,
+      "ttr": 0.006811773569180282,
+      "recurring_occurrences": 6204849,
+      "recurrence_share": 0.99756960086277
+     },
+     "2": {
+      "occurrences": 6021633,
+      "types": 687463,
+      "ttr": 0.11416554280209372,
+      "recurring_occurrences": 5601070,
+      "recurrence_share": 0.9301579820623409
+     },
+     "3": {
+      "occurrences": 5823300,
+      "types": 2200766,
+      "ttr": 0.37792420105438496,
+      "recurring_occurrences": 4151235,
+      "recurrence_share": 0.7128664159497192
+     },
+     "4": {
+      "occurrences": 5624967,
+      "types": 3675552,
+      "ttr": 0.653435300153761,
+      "recurring_occurrences": 2448578,
+      "recurrence_share": 0.43530530934670375
+     },
+     "8": {
+      "occurrences": 4831641,
+      "types": 4768156,
+      "ttr": 0.9868605718015887,
+      "recurring_occurrences": 101037,
+      "recurrence_share": 0.02091152881598612
+     }
+    }
+   }
+  },
+  "ft_un_div_narrow": {
+   "draft_name": "div_narrow",
+   "parent": "ft_topk",
+   "rows": 214489,
+   "source": {
+    "file": "ft_un_div_narrow.en",
+    "sha256": "43131cdfd6bd8d13ec61830b1d29dc19de4e25f5eaa9890350f1d3e10bd32069",
+    "rows": 214489,
+    "tokens": 5606498,
+    "types": 25068,
+    "unigram_entropy_bits": 9.612056219275361,
+    "ngrams": {
+     "1": {
+      "occurrences": 5606498,
+      "types": 25068,
+      "ttr": 0.004471240335767532,
+      "recurring_occurrences": 5599409,
+      "recurrence_share": 0.998735574328217
+     },
+     "2": {
+      "occurrences": 5392009,
+      "types": 742903,
+      "ttr": 0.13777851631924204,
+      "recurring_occurrences": 4933865,
+      "recurrence_share": 0.9150327827716904
+     },
+     "3": {
+      "occurrences": 5177520,
+      "types": 2414798,
+      "ttr": 0.46640051607719524,
+      "recurring_occurrences": 3273551,
+      "recurrence_share": 0.6322623572675721
+     },
+     "4": {
+      "occurrences": 4963031,
+      "types": 3738750,
+      "ttr": 0.7533198966518646,
+      "recurring_occurrences": 1611074,
+      "recurrence_share": 0.32461493792805246
+     },
+     "8": {
+      "occurrences": 4105075,
+      "types": 4105075,
+      "ttr": 1.0,
+      "recurring_occurrences": 0,
+      "recurrence_share": 0.0
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_div_narrow.fr",
+    "sha256": "781c6f8c4100814a2681ca7cced03538fb2f3061e18ce5edfa1b6cf48d46bdd1",
+    "rows": 214489,
+    "tokens": 6667332,
+    "types": 32999,
+    "unigram_entropy_bits": 9.514689073148357,
+    "ngrams": {
+     "1": {
+      "occurrences": 6667332,
+      "types": 32999,
+      "ttr": 0.004949356054265784,
+      "recurring_occurrences": 6658055,
+      "recurrence_share": 0.9986085888628314
+     },
+     "2": {
+      "occurrences": 6452843,
+      "types": 672148,
+      "ttr": 0.10416307974640016,
+      "recurring_occurrences": 6052627,
+      "recurrence_share": 0.9379783453587822
+     },
+     "3": {
+      "occurrences": 6238354,
+      "types": 2252592,
+      "ttr": 0.3610875561085504,
+      "recurring_occurrences": 4546699,
+      "recurrence_share": 0.7288299125057668
+     },
+     "4": {
+      "occurrences": 6023865,
+      "types": 3840214,
+      "ttr": 0.6375000103753985,
+      "recurring_occurrences": 2728809,
+      "recurrence_share": 0.45299969371823573
+     },
+     "8": {
+      "occurrences": 5165924,
+      "types": 5090979,
+      "ttr": 0.9854924307829538,
+      "recurring_occurrences": 118742,
+      "recurrence_share": 0.02298562657909795
+     }
+    }
+   }
+  },
+  "ft_un_div_narrow_dd": {
+   "draft_name": "div_narrow_dd",
+   "parent": "ft_topk",
+   "rows": 198333,
+   "source": {
+    "file": "ft_un_div_narrow_dd.en",
+    "sha256": "aab466f49876f15ae46c94d497cebb601354642f21a41ac045fda9dee6e72358",
+    "rows": 198333,
+    "tokens": 5242970,
+    "types": 25206,
+    "unigram_entropy_bits": 9.624099918653618,
+    "ngrams": {
+     "1": {
+      "occurrences": 5242970,
+      "types": 25206,
+      "ttr": 0.004807580436279437,
+      "recurring_occurrences": 5235917,
+      "recurrence_share": 0.998654770101679
+     },
+     "2": {
+      "occurrences": 5044637,
+      "types": 720062,
+      "ttr": 0.14273811971010006,
+      "recurring_occurrences": 4597935,
+      "recurrence_share": 0.9114501201969537
+     },
+     "3": {
+      "occurrences": 4846304,
+      "types": 2301827,
+      "ttr": 0.47496545821310426,
+      "recurring_occurrences": 3024597,
+      "recurrence_share": 0.6241038531631528
+     },
+     "4": {
+      "occurrences": 4647971,
+      "types": 3532443,
+      "ttr": 0.759996781391278,
+      "recurring_occurrences": 1472450,
+      "recurrence_share": 0.31679414523025207
+     },
+     "8": {
+      "occurrences": 3854639,
+      "types": 3854639,
+      "ttr": 1.0,
+      "recurring_occurrences": 0,
+      "recurrence_share": 0.0
+     }
+    }
+   },
+   "french": {
+    "file": "ft_un_div_narrow_dd.fr",
+    "sha256": "b2ec4a0d5a40e4b7801446cbe2f4acdd6810911331c6aa68dcca401c1ac13c83",
+    "rows": 198333,
+    "tokens": 6229366,
+    "types": 32990,
+    "unigram_entropy_bits": 9.52648164893542,
+    "ngrams": {
+     "1": {
+      "occurrences": 6229366,
+      "types": 32990,
+      "ttr": 0.0052958840434162964,
+      "recurring_occurrences": 6220204,
+      "recurrence_share": 0.9985292243223468
+     },
+     "2": {
+      "occurrences": 6031033,
+      "types": 654272,
+      "ttr": 0.10848423479029215,
+      "recurring_occurrences": 5638087,
+      "recurrence_share": 0.9348459874121067
+     },
+     "3": {
+      "occurrences": 5832700,
+      "types": 2156333,
+      "ttr": 0.36969722427006363,
+      "recurring_occurrences": 4204896,
+      "recurrence_share": 0.7209175853378367
+     },
+     "4": {
+      "occurrences": 5634367,
+      "types": 3640642,
+      "ttr": 0.6461492479989323,
+      "recurring_occurrences": 2498930,
+      "recurrence_share": 0.4435156602329951
+     },
+     "8": {
+      "occurrences": 4841044,
+      "types": 4774772,
+      "ttr": 0.9863103908991532,
+      "recurring_occurrences": 105081,
+      "recurrence_share": 0.0217062683173299
+     }
+    }
+   }
+  }
+ }
+}

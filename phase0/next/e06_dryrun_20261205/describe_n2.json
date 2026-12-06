@@ -1,0 +1,175 @@
+{
+ "for_training": false,
+ "what": "Addition N2: bigram-coverage filter share over ft_topk; descriptive only, decides nothing",
+ "from": "runs/dryrun_20261205",
+ "from_kind": "dry_run",
+ "from_record": "dry_run_manifest.json",
+ "from_record_sha256": "89dc68796dc324f9c52f1c0faa1fb825cb73bbc377ebdc06ad64cd7e13e625d9",
+ "inputs": {
+  "ft_topk.en": {
+   "path": "e06data/e05_src/ft_topk.en",
+   "sha256": "787339d08e0c47d9960cb263757edafd844ec80a45875ac083845a02a20ff2b2",
+   "matched_from_record": true
+  },
+  "ft_topk.fr": {
+   "path": "e06data/e05_src/ft_topk.fr",
+   "sha256": "22263da18eaf62cb7deea7438068ce0cb00ce3849c1a83f7e0c55008c3d78797",
+   "matched_from_record": true
+  },
+  "ft_topk.source": {
+   "path": "e06data/e05_src/ft_topk.source",
+   "sha256": "a4ad45860c92eae6b512c4a7178fe78fc92f00d4b9551d00a6637c80079244ca",
+   "matched_from_record": true
+  },
+  "v2_scored.tsv": {
+   "path": "e06data/v2_scored.tsv",
+   "sha256": "64874c218125a2dabfbbbcb95e35a2956f40689b43498d24a60dc4e191db3ed6",
+   "matched_from_record": true
+  }
+ },
+ "built_with": {
+  "python": "3.14.3",
+  "unidata_version": "16.0.0",
+  "numpy": "2.4.5",
+  "machine": "arm64"
+ },
+ "qe": {
+  "rows_matched": 926999,
+  "min": 0.895936,
+  "max": 0.914479,
+  "conflicting_duplicate_scores": 259
+ },
+ "distinct_source_bigrams": 1661471,
+ "definitions": {
+  "ranking": "ft_topk rows sorted by QE score descending, ties broken by ascending file order",
+  "tokens": "lowercased \\w+ (re.compile(r'\\w+', re.UNICODE), matching e06_build.toks)",
+  "flagged": "row has >= 1 source word bigram (>= 2 tokens) and none of its bigrams is new relative to higher-ranked rows",
+  "no_bigram_rows": "rows with < 2 source tokens (0 bigrams), counted apart and never flagged",
+  "flagged_share": "flagged_rows / rows (flagged_share_of_rows_with_bigram = flagged_rows / rows_with_bigram is also reported)",
+  "un_source": "ft_topk.source line == 'un'",
+  "rep": "e06_build.rep_within over ft_topk.en (8-gram count > 1 across ft_topk; rows with < 8 tokens have rep = 0)",
+  "hashing": "64-bit blake2b over ' '.join(tokens) (same hash as e06_build.gram_key)"
+ },
+ "band": {
+  "rows": 926999,
+  "flagged_rows": 290372,
+  "no_bigram_rows": 0,
+  "rows_with_bigram": 926999,
+  "flagged_share": 0.31323874135786556,
+  "flagged_share_of_rows_with_bigram": 0.31323874135786556,
+  "no_bigram_share": 0.0
+ },
+ "by_source": {
+  "un": {
+   "rows": 713881,
+   "flagged_rows": 236701,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 713881,
+   "flagged_share": 0.3315692671467654,
+   "flagged_share_of_rows_with_bigram": 0.3315692671467654,
+   "no_bigram_share": 0.0
+  },
+  "non_un": {
+   "rows": 213118,
+   "flagged_rows": 53671,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 213118,
+   "flagged_share": 0.2518370104824557,
+   "flagged_share_of_rows_with_bigram": 0.2518370104824557,
+   "no_bigram_share": 0.0
+  }
+ },
+ "by_rep": {
+  "rep_gt_0": {
+   "rows": 250008,
+   "flagged_rows": 116462,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 250008,
+   "flagged_share": 0.4658330933410131,
+   "flagged_share_of_rows_with_bigram": 0.4658330933410131,
+   "no_bigram_share": 0.0
+  },
+  "rep_eq_0": {
+   "rows": 676991,
+   "flagged_rows": 173910,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 676991,
+   "flagged_share": 0.2568867237526053,
+   "flagged_share_of_rows_with_bigram": 0.2568867237526053,
+   "no_bigram_share": 0.0
+  }
+ },
+ "sets": {
+  "ft_un_div": {
+   "draft_name": "ft_un_div",
+   "parent": "ft_topk",
+   "rows": 214489,
+   "flagged_rows": 43929,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 214489,
+   "flagged_share": 0.20480770575647236,
+   "flagged_share_of_rows_with_bigram": 0.20480770575647236,
+   "no_bigram_share": 0.0
+  },
+  "ft_un_rep": {
+   "draft_name": "ft_un_rep",
+   "parent": "ft_topk",
+   "rows": 214489,
+   "flagged_rows": 103280,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 214489,
+   "flagged_share": 0.4815165346474644,
+   "flagged_share_of_rows_with_bigram": 0.4815165346474644,
+   "no_bigram_share": 0.0
+  },
+  "ft_un_rep_dedup": {
+   "draft_name": "rep_dedup",
+   "parent": "ft_topk",
+   "rows": 198333,
+   "flagged_rows": 85381,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 198333,
+   "flagged_share": 0.4304931604927067,
+   "flagged_share_of_rows_with_bigram": 0.4304931604927067,
+   "no_bigram_share": 0.0
+  },
+  "ft_un_div_dd": {
+   "draft_name": "div_dd",
+   "parent": "ft_topk",
+   "rows": 198333,
+   "flagged_rows": 40247,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 198333,
+   "flagged_share": 0.20292639147292685,
+   "flagged_share_of_rows_with_bigram": 0.20292639147292685,
+   "no_bigram_share": 0.0
+  },
+  "ft_un_div_narrow": {
+   "draft_name": "div_narrow",
+   "parent": "ft_topk",
+   "rows": 214489,
+   "flagged_rows": 48710,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 214489,
+   "flagged_share": 0.22709789313204873,
+   "flagged_share_of_rows_with_bigram": 0.22709789313204873,
+   "no_bigram_share": 0.0
+  },
+  "ft_un_div_narrow_dd": {
+   "draft_name": "div_narrow_dd",
+   "parent": "ft_topk",
+   "rows": 198333,
+   "flagged_rows": 43310,
+   "no_bigram_rows": 0,
+   "rows_with_bigram": 198333,
+   "flagged_share": 0.21837011490775615,
+   "flagged_share_of_rows_with_bigram": 0.21837011490775615,
+   "no_bigram_share": 0.0
+  }
+ },
+ "non_band_sets_excluded": [
+  "ft_un_random",
+  "ft_un_r0",
+  "ft_un_a_narrow"
+ ]
+}

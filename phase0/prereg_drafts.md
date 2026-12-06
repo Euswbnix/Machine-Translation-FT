@@ -115,7 +115,7 @@ below relies on that paper, and the new plan (§6.2) already makes the correctio
 
 ---
 
-## E0.6 — does the repetitive half cost beyond vocabulary coverage and beyond exact duplicates, and does a vocabulary-capped random set carry part of the gap to random text? (decisions taken 2026-12-05; to be registered after the dry run and one review)
+## E0.6 — does the repetitive half cost beyond vocabulary coverage and beyond exact duplicates, and does a vocabulary-capped random set carry part of the gap to random text? (decisions taken 2026-12-05; dry run 2026-12-05; one review 2026-12-06; registered by the tag `e06-prereg-v1`)
 
 E0.5 showed, inside UN text and at matched size and length histogram, that the repetitive half of
 the QE top band costs 2.63 BLEU more on newstest2014 than the diverse half, and that the diverse
@@ -159,11 +159,15 @@ only.
 | `ft_un_rep` | E0.5's file, unchanged | 214,489 | anchor |
 | `ft_un_random` | E0.5's file, unchanged | 214,489 | anchor, bridge to E0.5's Q2 |
 | `R0` | random UN rows of `ft_random` that contain no repeated 8-gram | 214,489 | clean random control |
-| `A_narrow` | R0's pool, narrowed to the diverse half's vocabulary size | 214,489 | vocabulary-capped random set (narrower vocabulary, plus whatever else the caps change) |
+| `A_narrow` | R0's pool, narrowed to the diverse half's vocabulary size | 214,489 | vocabulary-capped random set (narrower vocabulary, plus whatever else the caps and the nearest-neighbour rarest-word matching change) |
 | `div_narrow` | the diverse UN candidates, narrowed to `ft_un_rep`'s coverage | 214,489 | coverage control for `ft_un_rep` |
 | `rep_dedup` | the repetitive UN candidates with duplicate sources removed | 198,333 | duplicates control |
 | `div_dd` | the diverse side of `rep_dedup`'s length matching | 198,333 | partner of `rep_dedup` |
 | `div_narrow_dd` | the diverse UN candidates, narrowed to `rep_dedup`'s coverage at `rep_dedup`'s histogram | 198,333 | coverage-and-duplicates control for `rep_dedup` |
+
+On disk and in the run scripts the six new sets are named `ft_un_r0` (`R0`), `ft_un_a_narrow`
+(`A_narrow`), `ft_un_div_narrow` (`div_narrow`), `ft_un_rep_dedup` (`rep_dedup`), `ft_un_div_dd`
+(`div_dd`) and `ft_un_div_narrow_dd` (`div_narrow_dd`); the three anchors keep their names.
 
 All 214,489-row sets share one exact source-length histogram, the one E0.5's two UN halves share.
 `rep_dedup`, `div_dd` and `div_narrow_dd` share a second histogram of their own. Their size is
@@ -231,11 +235,18 @@ All 214,489-row sets share one exact source-length histogram, the one E0.5's two
   `ft_un_rep`'s exact length histogram and its coverage: 25,134 source word types and 32,684 French
   word types at B = 6,500,000 French tokens (Decision 1(b)), tolerance ±2% on both sides. The rule
   is rule c2 (Decision 2; `phase0/next/e06_build_spec.md` §6.5):
-  1. order candidates within each length bucket by a blend, with weight λ, of the log pretraining
-     ranks of the row's rarest source word (from `train.clean.en`) and rarest French word (from
-     `train.clean.fr`, pinned `b0a6ba91…`);
-  2. within each length bucket, draw at random from the fraction q of candidates with the most
-     frequent rarest words under that ordering, matching `ft_un_rep`'s exact length histogram;
+  1. order candidates within each length bucket, ascending, by
+     `((1 − λ) · log(1 + maxrank_en) + λ · log(1 + maxrank_fr), u, row)`, where `maxrank_en` and
+     `maxrank_fr` are the pretraining ranks of the row's rarest source word (from
+     `train.clean.en`) and rarest French word (from `train.clean.fr`, pinned `b0a6ba91…`) under
+     one convention for both sides (a word unseen in pretraining has rank 10^7; a row with no
+     tokens has 0), and `u` is a tie key drawn once per candidate (seed 42; spec G8a);
+  2. within each length bucket holding n_L candidates, of which the histogram needs h_L, keep the
+     first m_L = h_L + ⌊k (n_L − h_L) / K⌋ candidates of that order (k ∈ {0, …, K}, q = k/K: the
+     share of the surplus candidates kept, so q = 1 is a random draw at the histogram and q = 0
+     takes the h_L candidates whose rarest words are most frequent), and draw h_L of them at
+     random (seed 42, fresh at each grid point; spec G8b), matching `ft_un_rep`'s exact length
+     histogram;
   3. search the grid K = 200 (q in steps of 0.005) × λ ∈ {0, 0.05, …, 1} for the pair (q, λ) that
      minimises the larger of the two relative type differences from the target (source and French
      word types), breaking ties to the larger q, then the smaller λ. If no pair brings both within
@@ -292,9 +303,16 @@ All 214,489-row sets share one exact source-length histogram, the one E0.5's two
 **Inputs are pinned.** The build refuses inputs whose sha256 differs from:
 - `ft_topk.{en,fr,source}` and `ft_random.{en,fr,source}`: the six E0.5 pins in `e05_build.py`
   (`787339d0…`, `22263da1…`, `a4ad4586…`, `937d4d4a…`, `382e0de5…`, `fd675a19…`);
-- `heldout_un.{en,fr}`: `f70e725e…`, `7daf654f…`;
-- the three anchor files: the sha256 recorded in E0.5's manifest
-  (`~/mt_local/phase0_final/e05_results/data/phase0_e05/manifest.json`);
+- `heldout_un.{en,fr}` (2,000 rows): `f70e725eae9972899b6129f6acf123ed5421021b2f5ba81bb165a6928e858bbc`,
+  `7daf654fa37cca653cbc9724c77ee721384a406e3ca3e6469a2a847b66b729ab`;
+- the three anchor files, by the sha256 recorded in E0.5's manifest
+  (`~/mt_local/phase0_final/e05_results/data/phase0_e05/manifest.json`):
+  - `ft_un_div.en` `51d9ec1157c58591a7b25b2a1bde52e9dc93342a34c55e55547f0e3857ba94da`,
+    `ft_un_div.fr` `1957872adf3f96b8e7fe551eeeae42bbd38f03811511e013f9017b65b954a7e1`;
+  - `ft_un_rep.en` `940cde0f051d6b473c55a6771af64900a20c9c52d66e1a4772e18a5bf9cafe68`,
+    `ft_un_rep.fr` `9373be1fc7afb86a1b5ebf76d7cb567bde0ef349443ca9c3c6a87c175185edbd`;
+  - `ft_un_random.en` `80fa6aea32f342cc43adec8e66063f8f08c20b6e3b66a60b0bfd7baf3e35c59c`,
+    `ft_un_random.fr` `1b54a882d989153697417b1f4b2300b81500acac258e29c542776d39a32094c0`;
 - the v1.1 pretraining corpus `train.clean.en`, used only for `maxrank` (`7230adc6…`, as the
   feasibility run records it), and its French side `train.clean.fr` (`b0a6ba91…`), set-defining
   under rule c2 (Decision 2).
@@ -307,15 +325,24 @@ Dry run pins (2026-12-05):
 - rule c2 chosen points: `div_narrow` at k = 145, q = 0.725, λ = 0.55 (exact maximum relative
   deviation `89/32684`); `div_narrow_dd` at k = 161, q = 0.805, λ = 0.6 (exact maximum relative
   deviation `89/32562`);
-- the box build must reproduce the dry run's sha256.
+- the box build (Python 3.12.15, Unicode 15.0.0; Decision 10) must reproduce the sha256 of every
+  file listed in that manifest (the set files, their index files and `heldout_un`; not the
+  manifest's own sha256, which also records the interpreter). On any difference the build stops,
+  writes nothing, and no run starts; `phase0/e06_run.sh` also refuses a decisions file or a
+  dry-run manifest whose sha256 is not the one above. The dry run itself ran on Unicode 16.0.0;
+  to check that the two Unicode versions give the same sets, the production build was run on
+  2026-12-06 under Python 3.12.15 / Unicode 15.0.0 (arm64, numpy 2.4.5) with
+  `--expect-sha256-from` this manifest: it reproduced every file and `--verify` passed (2,300 s;
+  the build is not the run of record, which is made on the training box).
 
 **As a fail-closed check, the build recomputes E0.5's UN split from the pinned inputs and must
 reproduce `ft_un_div` and `ft_un_rep` byte for byte.** It uses the stratified matching defined
 above, in ascending row order; `e04_split.py`'s order reproduces `ft_un_div` but not `ft_un_rep`.
 If the check fails, either the build departs from that definition or the interpreter's Unicode
-tables differ from the box's 3.12.15, and the build stops. The build script must also reproduce
-the scratch index files `vocab/R0.npy` and `vocab/A_narrow_42_58.npy` row for row on the
-interpreter that wrote them, before it is moved to the box.
+tables differ from the box's 3.12.15, and the build stops. The build script also reproduced
+the scratch index files `vocab/R0.npy` and `vocab/A_narrow_42_58.npy` row for row (214,489 rows
+each) on the reference interpreter (Python 3.14.3, Unicode 16.0.0, arm64) from the pinned inputs:
+`e06_build.py --reproduce-check`, 2026-12-06, log in `phase0/next/e06_dryrun_20261205/`.
 
 **Runs.** 9 sets x seeds **42, 1, 2, 3, 4** = 45 runs (derived: 9 x 5), on one machine in one
 session. Every run uses:
@@ -324,11 +351,12 @@ session. Every run uses:
   comparability);
 - the same v1.1 averaged base checkpoint and the same 10,000 steps (including the 198,333-row sets;
   Decision 8);
-- the same evaluation: newstest2014 (deciding) and heldout_un (reported only), `--max-src-tokens
-  254`, plus FLORES+ devtest (reported only; the author handles its access terms and no script
-  handles credentials); the evaluation writes every system's decoded outputs with their sha256,
-  from which the secondary metrics of Decision 11 (chrF, chrF++, MetricX-24, COMET-22 flagged, and
-  ForgetGenUse) are computed.
+- the same evaluation: newstest2014 (deciding) and heldout_un (reported only), beam 5, length
+  penalty 1.0, `--max-src-tokens 254`, plus FLORES+ devtest (reported only; the author handles
+  its access terms and no script handles credentials; the text files decoded are the ones pinned
+  in Decision 11); the evaluation writes every system's decoded outputs with their sha256
+  (`phase0/e06_decode.py`), from which the secondary metrics of Decision 11 (chrF, chrF++,
+  MetricX-24, COMET-22 flagged, and ForgetGenUse) are computed.
 
 At 10,000 steps the 214,489-row sets make 9.0 passes (PROTOCOL "E0.5"; the vocab memo's "about 11"
 disagrees and is not used) and the three 198,333-row sets about 9.7 (derived: 192 x 10,000 / 198,333).
@@ -349,7 +377,7 @@ below. Every cell below is from the dry run of 2026-12-05 of the
 fail-closed build with the chosen decisions (replacing the 2026-10-19 `e06_build.py --feasibility`
 cells).
 
-| set | rows | source word types | French types @6.5M | source repeated-8-gram share | duplicate sources | QE mean | literalness | source in pretraining | pair in pretraining |
+| set | rows | source word types | French types @B (6.5M; 6.0M for the 198,333-row sets) | source repeated-8-gram share | duplicate sources | QE mean | literalness | source in pretraining | pair in pretraining |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ft_un_div` | 214,489 | 33,874 | 43,021 | 0.000 | 0.00% | 0.8990 | 0.783 | 36.8% | 36.7% |
 | `ft_un_rep` | 214,489 | 25,134 | 32,684 | 0.433 | 8.45% | 0.8993 | 0.810 | 38.3% | 36.7% |
@@ -396,7 +424,7 @@ What follows from the table, and bears on how the outcomes may be read:
 - **Pretraining exposure is close but not equal.** On the source measure it is 38.3% for A_narrow
   and 38.2% for R0 (dry run, 2026-12-05) against 36.8% for the diverse half. This is reported, not matched (Decision 7).
 - **The `ft_un_rep` against `div_narrow` pair also differs in exact duplicates** (8.45% against 0%
-  by construction), probably in French-side features (the repetitive half has a repeated French
+  by construction), and in French-side features (the repetitive half has a repeated French
   8-gram in 79.7% of rows against 23.0% for the diverse half, and literalness 0.810 against 0.783,
   vocab memo; for `div_narrow` under rule c2 with Decision 1(b), the dry run of 2026-12-05 gives
   literalness 0.784 and French 8-gram recurrence under N1 of 0.0230, against 0.3538 for `ft_un_rep`
@@ -412,19 +440,17 @@ What follows from the table, and bears on how the outcomes may be read:
 - **Two pre-tag checks, both CPU work on the Mac** (Decision 16). Both checks were run on
   2026-12-05 from the dry run's files (`measure_20261205/measure_report.json`). The
   vocabulary was measured in `\w+` word types and the model sees SentencePiece pieces, so
-  piece-type counts and piece-frequency profiles of every new set are re-checked. The vocab memo
-  had no SentencePiece model, but the HF release `euswbnix/transformer-wmt14-enfr-base` ships it,
-  byte-identical to the original machine's `spm_enfr_v1_fixed.model` (`d1c10ea80fb95984…`;
-  `phase0/README.md`, "Findings from the original training machine", item 4). It is fetched from
-  there and its sha256 checked, and the `sentencepiece` package is installed into
-  `~/mt_local/venv` (not there yet when checked on 2026-10-16; the 2026-10-19 piece-type counts ran
-  with sentencepiece 0.2.2 on the M5 Max); no rental is needed. News coverage above used news-commentary as a
+  piece-type counts and piece-frequency profiles of every set were measured. The SentencePiece
+  model is the one the HF release `euswbnix/transformer-wmt14-enfr-base` ships, byte-identical to the
+  original machine's `spm_enfr_v1_fixed.model` (sha256
+  `d1c10ea80fb95984f3f240b3579c87a16313b77aa9bc103ca0d6a0e06672a561`, checked by the build;
+  `phase0/README.md`, "Findings from the original training machine", item 4); the dry run's
+  counts ran with sentencepiece 0.2.2, as the 2026-10-19 counts did. News coverage above used news-commentary as a
   proxy because newstest2014 was not on the Mac when it was measured (only the WMT14 training shards were, in
   `~/mt_local/hf_wmt14/`; checked 2026-10-16). The pinned newstest2014 is the training-box copy,
   Machine_translation `data_enfr_v1/test.{en,fr}` (sha256 `967dca93…` / `82526d36…`, equal to
   E0.5's BLEU cache), copied to the M5 Max for the 2026-10-19 ForgetGenUse run; it replaces the planned fetch from
-  `wmt/wmt14@b199e406`. newstest2014 may be measured
-  descriptively, but **no test set may be used to define or tune any set** (Decision 16: the
+  `wmt/wmt14@b199e406`. newstest2014 was measured descriptively (dry run, 2026-12-05; coverage table below), but **no test set may be used to define or tune any set** (Decision 16: the
   newstest2014 check is descriptive only and cannot change any set, cap, tolerance or rule).
 
 *Piece-level applied-token imbalance of each contrast pair* (dry run, 2026-12-05):
@@ -462,7 +488,7 @@ the registered direction:
 
 | contrast | definition | positive means |
 | --- | --- | --- |
-| **N** | BLEU(`R0`) − BLEU(`A_narrow`) | the vocabulary-capped random set costs (narrower vocabulary, plus whatever else the caps change) |
+| **N** | BLEU(`R0`) − BLEU(`A_narrow`) | the vocabulary-capped random set costs (narrower vocabulary, plus whatever else the caps and the nearest-neighbour rarest-word matching change) |
 | **S** | BLEU(`A_narrow`) − BLEU(`ft_un_div`) | the rest of QE selection costs |
 | **C1-beyond-coverage** | BLEU(`div_narrow`) − BLEU(`ft_un_rep`) | the repetitive half costs beyond coverage measured in word types (duplicates, French-side features, rarest-word selection's side effects and the about 3% residual in subword coverage left free) |
 | **C1-beyond-duplicates** | BLEU(`div_dd`) − BLEU(`rep_dedup`) | the repetitive side costs beyond exact duplicates (vocabulary and French-side features left free) |
@@ -470,12 +496,14 @@ the registered direction:
 | precondition P | BLEU(`R0`) − BLEU(`ft_un_div`) (= N + S) | there is a gap to divide |
 | bridge Q1′ | BLEU(`ft_un_div`) − BLEU(`ft_un_rep`) | E0.5's Q1 again |
 | bridge Q2′ | BLEU(`ft_un_random`) − BLEU(`ft_un_div`) | E0.5's Q2 again |
-| **V** | BLEU(`ft_un_div`) − BLEU(`div_narrow`) | narrowing the repetition-free top-band rows by rarest-word selection costs (smaller vocabulary, plus whatever that selection shifts, such as genre or difficulty) |
+| **V** | BLEU(`ft_un_div`) − BLEU(`div_narrow`) | narrowing the repetition-free (rep = 0) top-band rows by rarest-word selection costs (smaller vocabulary, plus whatever that selection shifts, such as genre or difficulty) |
 
 **The rule, for every contrast.** E0.5's rule, unchanged. A gap counts only if it exceeds the
-seed-noise floor (the larger seed sd of the two sets) *and* is Welch-significant at 0.05, using the
-exact critical value at the fractional df (`phase0/probe_stats.py`). Five seeds per set. A contrast
-that does not clear the rule is **not detected**, with its bound beside it. The outcomes are applied
+seed-noise floor (the larger seed sd of the two sets) *and* is Welch-significant at 0.05,
+two-sided, using the exact critical value at the fractional Welch-Satterthwaite df
+(`phase0/probe_stats.py`, `contrast()`). Five seeds per set. A contrast that does not clear the
+rule is reported as **not detected**, with its bound beside it (`bound` = max(noise, crit × se)).
+A null is never read as a finding and is never reported as "equal". The outcomes are applied
 by `phase0/e06_report.py` to newstest2014. As in E0.5, there is no correction for multiple contrasts
 in the deciding rule (Decision 9); E0.5's simulation put the rule's false-alarm rate at 3.4-4.5%
 per contrast, and all six primary contrasts (N, S, C1-beyond-coverage, C1-beyond-duplicates,
@@ -487,33 +515,36 @@ with the tag; the plan and the EAMT outline point here.
 
 **Outcomes, stated before the runs.**
 
-*Precondition P.* P = R0 − `ft_un_div` is registered as a contrast here, with the same rule. If R0
-is not better than `ft_un_div` by the rule, then N and S are reported by their letters alone and no
-reading about narrowness is offered: there is no gap to divide.
+*Precondition P.* P = R0 − `ft_un_div` is registered as a contrast here, with the same rule. P
+holds if it is detected in the registered direction (R0 above `ft_un_div`). If P is not detected
+(reported with its bound) or reversed (reported by direction alone), then N and S are reported by
+their letters alone and no reading of N or S is offered: there is no gap to divide.
 
 *N — does capping random text's vocabulary cost?*
 - **N+, detected (A_narrow below R0).** The vocabulary-capped random set costs news BLEU: narrower
-  vocabulary, plus whatever else the caps change. Its measured QE, literalness and genre stay at
+  vocabulary, plus whatever else the caps and the nearest-neighbour rarest-word matching change. Its measured QE, literalness and genre stay at
   the random level, but its French recurs somewhat more than R0's (N1: 4-gram recurrence 0.3744
   against 0.3538) and it holds more top-band rows than R0 (11.7% against 9.1%). Narrowness is therefore a candidate part of the gap P; this does
   not show it is the top band's mechanism (A_narrow lacks different words from the diverse half
   and is matched on `\w+` types rather than the pieces the model sees). This is consistent with
   Saunders & DeNeefe and is credited to them as the hypothesis. A detected N is one of two
   sub-outcomes, by a rule fixed now:
-  - **N+ at the full gap:** S is not detected, and N's 95% Welch interval (N ± crit × se, with
+  - **N+ at the full gap:** S is S0 (not detected), and N's 95% Welch interval (N ± crit × se, with
     crit the exact critical value at the fractional df, `probe_stats.py`, `contrast()`) contains
     the observed P of the same batch. N + S = P by construction (*derived*), so this asks that S
     be small against N's precision. The capped set's cost is then consistent with the whole gap
-    P; which words are missing, and what else the caps change, are not tested.
-  - **N+ not at the full gap:** N is detected, and either S is detected or N's interval does not
-    contain P. The capped set has a detected cost; the rest of P gets no reading from N, and no
+    P; which words are missing, and what else the caps and that matching change, are not tested.
+  - **N+ not at the full gap:** N is detected, and either S is not S0 (S+ or S−) or N's interval
+    does not contain P. The capped set has a detected cost; the rest of P gets no reading from N, and no
     share wording is used.
 - **N0, not detected.** Reported with its bound; no reading about narrowness.
 - **N−, A_narrow is better.** Reported by direction alone; the cause of Q2 stays open.
 
 *S — does the rest of QE selection cost?*
-- **S+, detected.** QE selection costs something beyond source word-type count: QE level, literal
-  or formulaic French, or genre, which this design does not separate. This does not rule out
+- **S+, detected.** QE selection costs something beyond source and French word-type counts: QE
+  level, literal or formulaic French, genre, source short-n-gram recurrence (N1), pretraining
+  exposure (38.3% against 36.8% of sources), or subword coverage (`A_narrow` has 4.5% more source
+  and 9.7% more target piece types than `ft_un_div`), which this design does not separate. This does not rule out
   narrowing: A_narrow matches the type count, not which words are missing, so S may partly absorb a
   vocabulary effect. The follow-up is the vocab memo's Design C (the literal/free split of the top
   band, 107,227 rows per half), which separates only literalness (vocab memo risk 4); it is WMT 2027
@@ -524,7 +555,7 @@ reading about narrowness is offered: there is no gap to divide.
 *Joint readings* (only if P holds, and only if Q2′ holds; see *Bridges*):
 - N+ at the full gap (which requires S0): the capped set's cost is consistent with the whole gap
   P; no remaining cost is detected (S's bound printed); which words are missing, and what else the
-  caps change, are not tested.
+  caps and that matching change, are not tested.
 - N+ not at the full gap and S0: the capped set has a detected cost; the rest of P has no reading,
   and no remaining cost is detected (S's bound printed).
 - N0 and S+: the rest of QE selection has a detected cost; N is not detected (bound printed), and
@@ -538,7 +569,7 @@ reading about narrowness is offered: there is no gap to divide.
 `ft_un_random`, not R0, and the split is coarse at five seeds.
 
 *C1-beyond-coverage — does the repetitive half cost beyond vocabulary coverage?*
-- **YES.** The repetitive half is worse than a repetition-free set from the top band with the same
+- **YES.** The repetitive half is worse than a set with rep = 0 (no repeated source 8-gram) from the top band with the same
   size, length histogram, source and coverage (source word types and French word types at
   B = 6,500,000, within ±2% on both sides; Decision 1(b)). The
   repetitive half, with its exact duplicates and French-side features left free (and whatever
@@ -557,7 +588,7 @@ reading about narrowness is offered: there is no gap to divide.
   direction alone; no reading in terms of repetition, coverage or duplicates.
 
 *C1-beyond-duplicates — does the gap survive removing exact duplicates?*
-- **YES.** The repetitive half without its duplicate sources is still worse than a diverse set
+- **YES.** The repetitive side without its duplicate sources is still worse than a diverse set
   length-matched to it, with vocabulary and French-side features left free (25,256 against 33,098
   source types; dry run, 2026-12-05). "Just deduplicate", in its exact form, does not remove the
   effect. Near-duplicates are not addressed (they are in W4).
@@ -591,21 +622,25 @@ combines it with the other two beyond what each states.
 their shorter rows.)
 - **DETECTED** (`div_narrow` below `ft_un_div`): narrowing the non-repetitive half's vocabulary by
   rarest-word selection (which may also shift genre or difficulty) cost BLEU. It does not show
-  that vocabulary size did. C1-beyond-coverage is reported beside it as detected or not detected,
-  with its bound, and neither account is called the leading one.
+  that vocabulary size did. C1-beyond-coverage is reported beside it by its own outcome (YES, NOT
+  DETECTED with its bound, or REVERSED by direction alone; by its verdict label alone if Q1′
+  fails), and neither account is called the leading one.
 - **NOT DETECTED.** Reported with its bound and no reading.
 - **REVERSED.** Reported by direction alone.
 
-*Bridges.* Q1′ and Q2′ replicate E0.5 if they clear the rule in the same direction. They are never
-pooled with E0.5's numbers. If Q1′ is not detected or reversed on the new box, the C1 contrasts
-(C1-beyond-coverage, C1-beyond-duplicates and C1-beyond-both) are reported by their letters alone.
-If Q2′ is not detected or reversed, N and S are likewise reported
+*Bridges.* Q1′ and Q2′ replicate E0.5 if they are detected in the registered (positive)
+direction. A bridge that is not detected is reported with its bound, and one that is reversed by
+direction alone; in both cases it has failed. They are never pooled with E0.5's numbers. If Q1′
+fails on the new box, the C1 contrasts (C1-beyond-coverage, C1-beyond-duplicates and
+C1-beyond-both) are reported by their verdict labels alone (YES, NOT DETECTED with its bound, or
+REVERSED) and no reading is offered. If Q2′ fails, N and S are likewise reported
 by their letters alone: no Joint reading (not even as a division of P) and no reading about the
 cause of E0.5's Q2, as PROTOCOL's E0.5 reports Q2 "by its letter alone" when Q1 is NO or
 REVERSED. The stricter of the two possible rules is registered because the anchor that failed is
 `ft_un_div`'s gap to random UN text, the gap N and S were built to explain. V is gated by
-neither bridge: both of its sets are repetition-free and its reading makes no reference to E0.5's
-gaps.
+neither bridge: both of its sets have rep = 0 and its reading makes no reference to E0.5's
+gaps. E0.6-LR (registered separately, below) is not part of these contrasts, and neither
+experiment changes any of the other's readings: a bridge that fails here gates nothing in E0.6-LR.
 
 *Reported and deciding nothing:*
 - R0 against `ft_un_random`: does removing repeated rows from random text matter? (Both `R0` and
@@ -613,8 +648,9 @@ gaps.
 - A_narrow against `ft_un_random`.
 - All nine sets on heldout_un. One reading is stated now, on one detected contrast only (E0.5:
   `ft_un_div` 44.72 against `ft_un_random` 47.03; R0 was not run): if `ft_un_div` is detected
-  below A_narrow in domain, the in-domain loss is not explained by source word-type count alone,
-  since the two sets match on it. In-domain coverage and genre or style both remain open, since
+  below A_narrow in domain (by the rule above), the in-domain loss is not explained by source
+  word-type count alone, since the two sets match on it. Subword coverage, in-domain coverage and
+  genre or style all remain open, since
   A_narrow differs from `ft_un_div` in both (held-out UN tokens seen at least 5 times: A_narrow
   98.55%, R0 98.85%, `ft_un_div` 97.75%, vocab memo). Any other outcome of that contrast gets no
   reading. A_narrow against R0 in domain is reported by its verdict and bound, with no reading.
@@ -642,13 +678,18 @@ gaps.
 **Tokens.** Equal steps means equal sentence pairs, so the arms of each contrast make the same
 number of passes over the same number of rows. Tokens differ because the texts differ (in E0.5 the
 Q1 pair differed by 2.15% in applied tokens and the Q2 pair by 2.42%). The E0.5 rule applies
-unchanged. For each contrast the report prints:
-- the applied-token imbalance from exact counts;
+unchanged (`e05_report.py`'s computation, carried into `e06_report.py`). For each contrast the
+report prints:
+- the applied-token imbalance: each set's applied target tokens (the trainer's exact counts,
+  averaged over its five runs), as |a − b| divided by their mean;
 - which set got more tokens;
-- a bound on its worth: the imbalance as a share of the fine-tuning steps, times the steeper of the
-  two sets' own dev-BLEU slopes over the second half of training.
+- a bound on its worth: the imbalance × the fine-tuning steps × the steeper (larger in absolute
+  value) of the two sets' late dev-BLEU slopes. A run's late slope is its dev BLEU at the last
+  logged evaluation minus its dev BLEU at the logged evaluation nearest the midpoint of
+  fine-tuning, divided by the steps between the two; a set's slope is the mean over its runs.
 
-A bound above the contrast's noise floor qualifies its verdict line. The piece-level imbalance of
+A bound above the contrast's noise floor adds a "QUALIFIED" note to that contrast's verdict line;
+the note changes no verdict and no reading. The piece-level imbalance of
 the new pairs, computed on the Mac before the tag with the release's SentencePiece model (dry
 run, 2026-12-05; Decision 16; full table above), is (source / target): N 2.51% / 1.85% (more in
 `R0`), S 1.22% / 1.79% (more in `A_narrow`), P 3.76% / 3.67% (more in `R0`), C1-beyond-coverage
@@ -658,7 +699,8 @@ C1-beyond-both 0.48% / 1.79% (more in `div_narrow_dd`), and V 1.08% / 0.80% (mor
 
 **Not to be done after seeing results:** more sets, more seeds, other step counts, other caps,
 another coverage measure, tolerance or narrowing rule, a different statistic or threshold, another
-deciding test set, or any pooling with E0.4's, E0.5's or the lr-1.0 control's numbers.
+deciding test set, or any pooling of E0.4's, E0.5's, E0.6-LR's or the lr-1.0 control's numbers
+into any contrast or test.
 
 This is E0.6: an explanatory probe, not a gate.
 
@@ -680,13 +722,13 @@ This is E0.6: an explanatory probe, not a gate.
   28.3-29.3 GPU-hours (derived: 16.6 + 11.7 = 28.3 to 17.55 + 11.7 = 29.25; about 7.1-7.3 h on
   four cards, derived: 28.3 / 4 = 7.08 to 29.25 / 4 = 7.31), about 235 GB disk (derived:
   75 × 3 + 10), and about $17-23 (derived: 28.3 × $0.60 = $16.98 to 29.25 × $0.80 = $23.40). GPU time for MetricX-24 and COMET-22
-  scoring (Decision 11) is additional and not estimated in the draft's figures.
+  scoring (Decision 11) is additional and not estimated in the figures above.
 
 ### Descriptive covariates computed before the tag
 
 All covariates in this subsection are computed before the tag, reported alongside the pre-run
 measurements, and decide nothing; they match no set and no arm is built from them. Every cell not
-already measured in the 2026-10-19 checks is filled from the dry run's set files.
+already measured in the 2026-10-19 checks was filled from the dry run's set files (2026-12-05).
 
 **N1 — n-gram type/token ratios, recurrence shares and unigram entropy.** Tokens are lowercased
 `\w+` (as everywhere in E0.6). For each of the nine sets, and separately for the source side and
@@ -754,7 +796,7 @@ decides nothing and no arm is built from it.
 | `div_narrow_dd` | 198,333 | 43,310 | 21.84% | 0 |
 
 **Subword coverage (Decision 1, former option (c); reported covariate, matching nothing).** The
-share of the base model's SentencePiece vocabulary (`spm_enfr_v1_fixed.model`, sha256
+share of the base model's SentencePiece vocabulary (31,996 countable ids of 32,000; `spm_enfr_v1_fixed.model`, sha256
 `d1c10ea80fb95984…`) that appears at least once in each set, source and target separately, is
 computed for every set before the tag and registered as a reported covariate. Measured on
 2026-10-19 (`phase0/next/cpu_items/item1_coverage/`, sentencepiece 0.2.2) for the six E0.5 sets,
@@ -890,6 +932,31 @@ to these numbers; `phase0/e06_decisions.json` is the machine-readable form for t
     - `devtest/eng_Latn.jsonl`: `afa116a2ffb7de95aa320c11c229301d76a8108cba3125744c10304ffaa128bd`
     - `devtest/fra_Latn.jsonl`: `86135d21020b70cde4fd0f71d137903e87bc18a219ab38d2f540573abe9b1862`
     - `devtest/deu_Latn.jsonl`: `d221bb2bd72b2ec433fd6b93d25045acbef3038eb0b61b7f6315ba1bb3585d6a`
+    The decoder reads one sentence per line. `phase0/e06_flores_text.py` checks the two devtest
+    files against the sha256 above, takes each row's `text` field in file order (ids 0 to 1,011,
+    equal in the two languages, no line break inside a text) and writes `devtest.en` (sha256
+    `612e9fbe87997617c0fa8fa8929654a4f49b728d96738112c2b86ef6a1d78d88`) and `devtest.fr` (sha256
+    `7705fd9e7384d9d08bca868845c092d94b11b9fbead4531809df9e669670d7a5`), 1,012 lines each
+    (made 2026-12-06); `phase0/e06_decode.py` decodes only files with these sha256.
+    The metrics, fixed now (none decides anything; all are computed for every system and the
+    re-evaluated baseline on each of newstest2014, `heldout_un` and FLORES+ devtest):
+    - chrF and chrF++: sacreBLEU's `CHRF` with character order 6, beta 2, and word order 0
+      (chrF) or 2 (chrF++); the sacreBLEU signatures are printed with the scores
+      (`phase0/e06_secondary.py`);
+    - COMET-22: `Unbabel/wmt22-comet-da`, reference-based, higher is better (flagged: same
+      family as the selector), system score as the library returns it
+      (`phase0/e06_neural_metrics.py`);
+    - MetricX-24: `google/metricx-24-hybrid-large-v2p6` with tokenizer `google/mt5-xl`,
+      reference-based (source, hypothesis and reference given; not the QE mode), maximum input
+      length 1,536, lower is better, system score = the mean of the segment predictions
+      (`phase0/e06_neural_metrics.py`);
+    - ForgetGenUse: Saunders & DeNeefe (2024), Eq 1, as implemented in
+      `phase0/next/cpu_items/item6_forgetting/forgetgenuse.py`: lost correct uses over reference
+      token occurrences (sum L / sum r), for All, ID and OOD reference token types, where tokens
+      are lowercased `\w+` words, ID types are those occurring at least once in the target side
+      of the system's own fine-tuning set, and the base hypothesis is the baseline re-evaluated
+      on the same box. The script's two other aggregations (per base-correct use; macro over
+      types) are printed beside it as variants and are not the registered measure.
 12. **One draw per set, or a redraw per seed.** Chosen: one draw per set, as in E0.5 (reproducing
     `R0.npy` and `A_narrow_42_58.npy` row for row at seed 42; anchors stay E0.5's files), so
     data-sampling variance stays out of the seed sds and noise floors remain comparable with
@@ -930,7 +997,7 @@ to these numbers; `phase0/e06_decisions.json` is the machine-readable form for t
 
 ---
 
-## E0.6-LR — does the within-UN gap exist at lower learning rates? (decisions taken 2026-12-05; to be registered under its own tag before the first run)
+## E0.6-LR — does the within-UN gap exist at lower learning rates? (decisions taken 2026-12-05; one review 2026-12-06; registered by its own tag `e06lr-prereg-v1` before the first run)
 
 All repetitiveness results so far (E0.4, E0.5, and the lr-1.0 follow-up to E0.3) were obtained at
 `lr_scale` 1.0. At E0.3's rule-selected `lr_scale` 0.15, the whole top band was not detectably
@@ -941,11 +1008,15 @@ than matched random UN text (Q2, t = −7.0). E0.6-LR asks whether that within-U
 lower learning rates (`lr_scale` 0.15 and 0.4).
 
 E0.6-LR is registered as its own section with its own tag and runs in the same rental as E0.6. It
-is not part of E0.6's contrasts and changes none of E0.6's readings.
+is not part of E0.6's contrasts, and neither experiment changes any of the other's readings: a
+bridge that fails in E0.6 gates nothing here.
 
 **Design: three sets, two learning rates, five seeds, one machine.** Every set is UN text only,
-reusing E0.5's three UN files unchanged, sha256 pinned as in E0.6 (from E0.5's manifest
-`~/mt_local/phase0_final/e05_results/data/phase0_e05/manifest.json`). No new sets are built.
+reusing E0.5's three UN files unchanged, by the sha256 recorded in E0.5's manifest
+(`~/mt_local/phase0_final/e05_results/data/phase0_e05/manifest.json`) and printed in E0.6's
+"Inputs are pinned" (`ft_un_div.en` `51d9ec11…`, `ft_un_rep.en` `940cde0f…`, `ft_un_random.en`
+`80fa6aea…`; the French sides `1957872a…`, `9373be1f…`, `1b54a882…`). The runs read the files of
+E0.6's verified build directory and write nothing into it. No new sets are built.
 
 | set | source file | rows | source word types | French types @6.5M | source repeated-8-gram share | duplicate sources | QE mean | role |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -967,8 +1038,12 @@ Everything else is exactly as E0.6's runs:
 - the same v1.1 averaged base checkpoint and the same 10,000 steps (9.0 passes over the 214,489-row
   sets, PROTOCOL "E0.5");
 - the same evaluation as E0.6: newstest2014 (deciding) and `heldout_un` (reported only),
-  `--max-src-tokens 254`, plus FLORES+ devtest (reported only; the author handles its access terms
-  and no script handles credentials), writing every system's decoded outputs with their sha256.
+  beam 5, length penalty 1.0, `--max-src-tokens 254`, plus FLORES+ devtest (reported only; the
+  author handles its access terms and no script handles credentials), writing every system's
+  decoded outputs with their sha256. The test files are E0.6's: newstest2014 (sha256
+  `967dca93…` / `82526d36…`), `heldout_un` (`f70e725e…` / `7daf654f…`) and the FLORES+ devtest
+  text files pinned in E0.6's Decision 11 (`612e9fbe…` / `7705fd9e…`). The secondary metrics are
+  E0.6's Decision 11, with the same models and settings, for all 30 systems and the baseline.
 
 The baseline re-evaluated on the same box (recorded beside E0.4's and E0.5's 35.31 / 46.83) is
 used for the descriptive baseline-change comparison below. Every contrast is within the same rate
@@ -991,27 +1066,32 @@ two-sided, using the exact critical value at the fractional Welch-Satterthwaite 
 rule is reported as **not detected**, with its bound beside it (`bound` = max(noise, crit × se)).
 A null is never read as a finding and is never reported as "equal". There is no correction for
 multiple contrasts; all four contrasts (Q1(0.15), Q2(0.15), Q1(0.4), Q2(0.4)) are reported
-together, whatever they say. E0.5's simulation put the rule's false-alarm rate at 3.4-4.5% per
+together, whatever they say. No Holm column is printed for E0.6-LR. The outcomes are applied by
+`phase0/e06_report.py --lr` to newstest2014. E0.5's simulation put the rule's false-alarm rate at 3.4-4.5% per
 contrast.
 
 **Outcomes, stated before the runs.**
 
 *Q1 across the two lower rates (Q1(0.15) and Q1(0.4)):*
-- **Q1 detected at 0.15:** the repetitive half's cost is not confined to an aggressive rate. (If
-  Q1(0.4) is reversed, that rate is reported by direction alone.)
-- **Q1 detected at 0.4, not detected at 0.15:** the cost is established down to `lr_scale` 0.4; at
-  0.15 it is not detected, with its bound; the paper's scope statement says so.
-- **Q1 detected at neither (not detected at 0.4 and not detected at 0.15):** the result stands for
-  `lr_scale` 1.0 only, and the abstract says so; both bounds are printed.
-- **Q1 reversed at any rate:** reported by direction alone.
+The three branches below cover every combination of the two contrasts' outcomes (detected in
+the registered direction, not detected, reversed), and exactly one applies:
+- **Q1 detected at 0.15** (whatever Q1(0.4) shows): the repetitive half's cost is not confined
+  to an aggressive rate. Q1(0.4) is reported beside it by its own outcome: detected, not detected
+  with its bound, or reversed by direction alone.
+- **Q1 detected at 0.4, and not detected or reversed at 0.15:** the cost is established down to
+  `lr_scale` 0.4; at 0.15 it is reported with its bound (if not detected) or by direction alone
+  (if reversed); the paper's scope statement says so.
+- **Q1 detected at neither rate:** the result stands for `lr_scale` 1.0 only, and the abstract
+  says so; a rate that is not detected is reported with its bound, and a rate that is reversed by
+  direction alone.
 
 *Q2 at each rate separately (Q2(0.15) and Q2(0.4)):*
 - **Detected:** reported with no reading beyond E0.5's.
 - **Not detected:** reported with its bound; no reading.
 - **Reversed:** reported by direction alone; no reading beyond E0.5's.
 
-*Independence from E0.6:* E0.6-LR is not part of E0.6's contrasts and changes none of E0.6's
-readings.
+*Independence from E0.6:* E0.6-LR is not part of E0.6's contrasts, and neither experiment
+changes any of the other's readings.
 
 *Reported and deciding nothing (descriptive only, no test):*
 - The three-point curve of Q1 and Q2 against `lr_scale`: 0.15, 0.4, and E0.6's `lr_scale` 1.0
@@ -1032,8 +1112,9 @@ steps, times the steeper of the two sets' own dev-BLEU slopes over the second ha
 bound above the contrast's noise floor qualifies its verdict line.
 
 **Not to be done after seeing results:** additional learning rates, more sets, more seeds, other
-step counts, a different statistic or threshold, another deciding test set, or any pooling with
-E0.3's, E0.4's, E0.5's or E0.6's numbers.
+step counts, a different statistic or threshold, another deciding test set, or any pooling of
+E0.3's, E0.4's, E0.5's or E0.6's numbers into any contrast or test (the three-point curve above
+places E0.6's two bridges beside these contrasts and tests nothing).
 
 This is E0.6-LR: a scope check on learning rate, not a gate.
 
@@ -1046,7 +1127,7 @@ This is E0.6-LR: a scope check on learning rate, not a gate.
   or about 2.5 h without a second warm-up in the same rental (derived: (174 − 25) / 60 = 2.48 h;
   9.9 GPU-hours on four cards, derived: 2.48 × 4).
 - Disk is about 90 GB incremental on the same box as E0.6 (derived: 30 runs × 3 GB, by
-  `e05_run.sh`'s estimate; or 100 GB standalone, derived: 30 × 3 + 10).
+  `e05_run.sh`'s estimate).
 - At the llm memo's $0.60-0.80 per GPU-hour, E0.6-LR training is about $7-9 (derived:
   11.7 × $0.60 = $7.02 to 11.7 × $0.80 = $9.36; or $7-10 at the rounded 12 GPU-hours, derived:
   12 × $0.60 = $7.20 to 12 × $0.80 = $9.60).
@@ -1055,7 +1136,7 @@ This is E0.6-LR: a scope check on learning rate, not a gate.
   16.6 + 11.7 = 28.3 to 17.55 + 11.7 = 29.25; about 7.1-7.3 h on four cards, derived:
   28.3 / 4 = 7.08 to 29.25 / 4 = 7.31), about 235 GB disk (derived: 75 × 3 + 10), and about
   $17-23 (derived: 28.3 × $0.60 = $16.98 to 29.25 × $0.80 = $23.40). GPU time for MetricX-24 and
-  COMET-22 scoring is additional and not estimated in the draft's figures.
+  COMET-22 scoring is additional and not estimated in the figures above.
 
 ---
 

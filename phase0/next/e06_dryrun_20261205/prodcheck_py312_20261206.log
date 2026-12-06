@@ -1,0 +1,30 @@
+Using CPython 3.12.15 interpreter at: /Users/euswbnic/uma-env/python/cpython-3.12.15-macos-aarch64-none/bin/python3.12
+Creating virtual environment at: venv312
+Activate with: source venv312/bin/activate
+Using Python 3.12.15 environment at: venv312
+Resolved 2 packages in 528ms
+Downloading sentencepiece (1.4MiB)
+Downloading numpy (5.0MiB)
+ Downloaded sentencepiece
+ Downloaded numpy
+Prepared 2 packages in 777ms
+Installed 2 packages in 38ms
+ + numpy==2.4.5
+ + sentencepiece==0.2.3
+3.12.15 15.0.0 2.4.5
+ft_un_div                 214,489 rows |  33,874 src types |  43,021 fr types @6,500,000 | dup 0.00% | rep 0.000
+ft_un_rep                 214,489 rows |  25,134 src types |  32,684 fr types @6,500,000 | dup 8.45% | rep 0.433
+ft_un_random              214,489 rows |  58,441 src types |  69,320 fr types @6,500,000 | dup 0.23% | rep 0.087
+ft_un_r0                  214,489 rows |  62,000 src types |  72,574 fr types @6,500,000 | dup 0.00% | rep 0.000
+ft_un_a_narrow            214,489 rows |  33,562 src types |  43,703 fr types @6,500,000 | dup 0.00% | rep 0.000
+ft_un_rep_dedup           198,333 rows |  25,256 src types |  32,562 fr types @6,000,000 | dup 0.00% | rep 0.378
+ft_un_div_dd              198,333 rows |  33,098 src types |  41,813 fr types @6,000,000 | dup 0.00% | rep 0.000
+ft_un_div_narrow          214,489 rows |  25,068 src types |  32,773 fr types @6,500,000 | dup 0.00% | rep 0.000
+ft_un_div_narrow_dd       198,333 rows |  25,206 src types |  32,651 fr types @6,000,000 | dup 0.00% | rep 0.000
+built: 30 files in runs/prodcheck_py312
+real 2300.50
+user 2284.69
+sys 14.32
+BUILD_RC=0
+built and intact: 29 files in runs/prodcheck_py312
+VERIFY_RC=0
