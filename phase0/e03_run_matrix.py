@@ -71,6 +71,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -116,6 +117,10 @@ def main() -> int:
     ap.add_argument("--seeds", default=None,
                     help="comma list of seeds for the stage-2 runs (default: the gate's 42,1,2). "
                          "For explanatory probes that register more seeds; the E0.3 gate never passes it.")
+    ap.add_argument("--lr-scales", default=None,
+                    help="comma list of positive lr_scale values instead of the E0.3 four "
+                         "(1.0,0.50,0.15,0.05). For explanatory probes that run another rate "
+                         "(E0.6-LR: 0.4); unset leaves E0.3/E0.4/E0.5 byte-identical.")
     ap.add_argument("--conditions", default=None,
                     help="comma list of condition names instead of the E0.3 three "
                          "(ft_topk,ft_random,ft_bottom). Each needs <name>.<src-ext> and "
@@ -143,6 +148,15 @@ def main() -> int:
             sys.exit(f"--seeds {args.seeds!r} is not a comma list of integers")
         if len(SEEDS) < 2 or len(set(SEEDS)) != len(SEEDS) or min(SEEDS) < 0:
             sys.exit(f"--seeds needs at least two distinct non-negative integers, got {args.seeds!r}")
+    if args.lr_scales:
+        global LR_SCALES
+        try:
+            LR_SCALES = [float(x) for x in args.lr_scales.split(",") if x.strip()]
+        except ValueError:
+            sys.exit(f"--lr-scales {args.lr_scales!r} is not a comma list of numbers")
+        tags = [f"{s:g}" for s in LR_SCALES]
+        if not LR_SCALES or any(not math.isfinite(s) or s <= 0 for s in LR_SCALES) or len(set(tags)) != len(tags):
+            sys.exit(f"--lr-scales needs distinct positive finite numbers, got {args.lr_scales!r}")
     if args.conditions:
         global CONDITIONS
         CONDITIONS = [c.strip() for c in args.conditions.split(",") if c.strip()]

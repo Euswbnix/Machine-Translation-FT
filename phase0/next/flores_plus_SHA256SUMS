@@ -1,0 +1,8 @@
+# FLORES+ (openlanguagedata/flores_plus), release 5.1 (CHANGELOG, 2026-11-22), repository commit 286d1e920e5ad8cf3a5bbbb5baac111d13d082de
+# downloaded by the author on 2026-12-05 under the dataset's access terms; not redistributed; dev 997 rows, devtest 1,012 rows per language
+5b0267273e0ccc7c2c935f9cb19070f26e4c04775180220ea1a33f72bacbe037  dev/eng_Latn.jsonl
+bdf545cd63702dcd42800e29e5ea615117ef6c50e0ff6632a9938cfaf8ad88b5  dev/fra_Latn.jsonl
+97d8ef6707f18a9ea17210ad001fde21721e9f6a3b5647ccc791266fbbd0201c  dev/deu_Latn.jsonl
+afa116a2ffb7de95aa320c11c229301d76a8108cba3125744c10304ffaa128bd  devtest/eng_Latn.jsonl
+86135d21020b70cde4fd0f71d137903e87bc18a219ab38d2f540573abe9b1862  devtest/fra_Latn.jsonl
+d221bb2bd72b2ec433fd6b93d25045acbef3038eb0b61b7f6315ba1bb3585d6a  devtest/deu_Latn.jsonl

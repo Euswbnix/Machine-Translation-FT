@@ -7,6 +7,7 @@
 #                               results/<PROBE>_probe.tsv and the default DATA dir
 #   CONDITIONS  comma list of sets; each needs <name>.en/.fr in DATA
 #   SEEDS       comma list of seeds; unset = the gate's three (42,1,2), which is what E0.4 ran
+#   LR          lr_scale (default 1); unset leaves E0.4/E0.5 behaviour byte-identical
 #   SFT / MT / PY / DATA / CKPT / GPUS / EVAL_JOBS   paths and parallelism, see defaults
 set -uo pipefail          # pipefail: `cmd | tail` must report cmd's status, not tail's
 : "${PROBE:?set PROBE (use the e0N_run.sh wrapper)}"
@@ -18,8 +19,20 @@ DATA="${DATA:-$SFT/data/phase0_$PROBE}"
 CKPT="${CKPT:-ckpt_hf/enfr_base_v1.1_averaged.pt}"
 GPUS="${GPUS:-1}"
 EVAL_JOBS="${EVAL_JOBS:-$GPUS}"
-LR=1                      # lr_scale 1.0: the regime in which the effect under study exists
+LR="${LR:-1}"             # lr_scale 1.0 by default (E0.4/E0.5/E0.6); E0.6-LR sets 0.15 or 0.4
 SEEDS="${SEEDS:-}"
+if [ "$LR" != "1" ]; then
+  "$PY" -c '
+import math, sys
+s = sys.argv[1]
+try:
+    v = float(s)
+except ValueError:
+    raise SystemExit(f"bad LR={s!r}: must be a positive number in %g format (e.g. 1, 0.4, 0.15)")
+if not math.isfinite(v) or v <= 0 or f"{v:g}" != s:
+    raise SystemExit(f"bad LR={s!r}: must be a positive number in %g format (e.g. {v:g})")
+' "$LR" || exit 1
+fi
 CFG="$SFT/configs/phase0_$PROBE"
 LOGS="$SFT/logs/phase0_$PROBE"
 OUT="$SFT/results/${PROBE}_probe.tsv"
@@ -67,19 +80,25 @@ rc=0
 # --spike-ratio 0 is decision D9, frozen in phase0/e03_decisions.json: with the guard on,
 # an arm whose loss spikes more often drops more effective batches, and the sets compared
 # here differ in loss variance BY CONSTRUCTION -- exactly the axis under test.
+LR_SCALES_ARG=""
+case " 1 0.5 0.15 0.05 " in
+  *" $LR "*) ;;
+  *) LR_SCALES_ARG="$LR" ;;
+esac
 say "run matrix over $CONDITIONS (spike guard off, per D9)"
 "$PY" "$SFT/phase0/e03_run_matrix.py" --base-config "$SFT/configs/sft_base_enfr.yaml" \
   --data-dir "$DATA" --out-dir "$CFG" \
   --ckpt "$CKPT" --keep-last 1 --spike-ratio 0 \
-  --conditions "$CONDITIONS" ${SEEDS:+--seeds "$SEEDS"} 2>&1 | tail -12
+  --conditions "$CONDITIONS" ${SEEDS:+--seeds "$SEEDS"} ${LR_SCALES_ARG:+--lr-scales "$LR_SCALES_ARG"} 2>&1 | tail -12
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "run matrix FAILED"; exit 1; }
 
 # Each run keeps final.pt, best.pt and emergency.pt beside its last step checkpoint: about
 # 3 GB. A full disk in the second wave kills every run in flight, so check before anything
-# is trained. Runs of THIS matrix that already finished have their space and are not counted.
+# is trained. Runs of THIS matrix (and THIS lr_scale) that already finished have their space
+# and are not counted.
 root=$("$PY" -c 'import json, sys; print((json.load(open(sys.argv[1])).get("controls_sha") or "")[:12])' "$CFG/matrix.json" 2>/dev/null)
 done_runs=0
-[ -n "$root" ] && done_runs=$(find "checkpoints/phase0/$root" -name final.pt 2>/dev/null | wc -l | tr -d ' ')
+[ -n "$root" ] && done_runs=$(find "checkpoints/phase0/$root" -path "*_lr${LR}_s*/final.pt" 2>/dev/null | wc -l | tr -d ' ')
 need_gb=$(( (N_RUNS > done_runs ? N_RUNS - done_runs : 0) * 3 + 10 ))
 free_gb=$(df -Pk "$MT" | awk 'NR==2 {print int($4 / 1048576)}')
 [ "${free_gb:-0}" -ge "$need_gb" ] || { echo "NOT ENOUGH DISK: $free_gb GB free under $MT, $need_gb GB needed for the $(( N_RUNS - done_runs )) runs still to do"; exit 1; }

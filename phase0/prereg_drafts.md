@@ -115,7 +115,7 @@ below relies on that paper, and the new plan (§6.2) already makes the correctio
 
 ---
 
-## E0.6 — does the repetitive half cost beyond vocabulary coverage and beyond exact duplicates, and does a vocabulary-capped random set carry part of the gap to random text? (DRAFT 2026-10-16, not registered)
+## E0.6 — does the repetitive half cost beyond vocabulary coverage and beyond exact duplicates, and does a vocabulary-capped random set carry part of the gap to random text? (decisions taken 2026-12-05; to be registered after the dry run and one review)
 
 E0.5 showed, inside UN text and at matched size and length histogram, that the repetitive half of
 the QE top band costs 2.63 BLEU more on newstest2014 than the diverse half, and that the diverse
@@ -143,14 +143,14 @@ left open are each a reviewer's first question:
    the same-size random set `ft_random` (`rep_rand` below, as `e05_build.py` computes it), so it
    never held repetition fixed.
 
-E0.6 builds five new sets beside E0.5's three UN sets (six if OPEN DECISION 5(b) adds a ninth) so
-that each strand can be varied with one other strand held fixed. Unless OPEN DECISION 5(b) adds
-that ninth set, no pair holds coverage and duplicates fixed together;
-neither C1 contrast matches French-side features such as literalness or recurring French 8-grams
+E0.6 builds six new sets beside E0.5's three UN sets (nine sets in total; derived: 3 + 6) so
+that each strand can be varied with one other strand held fixed, and `div_narrow_dd` against
+`rep_dedup` holds coverage and exact duplicates fixed together;
+none of the three C1 contrasts matches French-side features such as literalness or recurring French 8-grams
 (vocab memo); and the contrast S defined below does not separate QE level, literalness and genre.
 The repetitive half stays a bundle that E0.6, as designed, does not fully separate.
 
-**Design: eight sets (nine if OPEN DECISION 5(b)), five seeds, one machine.** Every set is UN text
+**Design: nine sets (derived: 3 anchors + 6 new), five seeds, one machine.** Every set is UN text
 only.
 
 | set | built from (exact rules below) | rows | role |
@@ -163,10 +163,10 @@ only.
 | `div_narrow` | the diverse UN candidates, narrowed to `ft_un_rep`'s coverage | 214,489 | coverage control for `ft_un_rep` |
 | `rep_dedup` | the repetitive UN candidates with duplicate sources removed | 198,333 | duplicates control |
 | `div_dd` | the diverse side of `rep_dedup`'s length matching | 198,333 | partner of `rep_dedup` |
-| `div_narrow_dd` (only if OPEN DECISION 5(b)) | the diverse UN candidates, narrowed to `rep_dedup`'s coverage at `rep_dedup`'s histogram | 198,333 | coverage-and-duplicates control for `rep_dedup` |
+| `div_narrow_dd` | the diverse UN candidates, narrowed to `rep_dedup`'s coverage at `rep_dedup`'s histogram | 198,333 | coverage-and-duplicates control for `rep_dedup` |
 
 All 214,489-row sets share one exact source-length histogram, the one E0.5's two UN halves share.
-`rep_dedup` and `div_dd` share a second histogram of their own. Their size, 198,333, is the
+`rep_dedup`, `div_dd` and `div_narrow_dd` share a second histogram of their own. Their size, 198,333, is the
 feasibility file's and a scratch rebuild's, with and without the build's step 2, which cannot
 change it (see the build rule below); the dry run records the final size.
 
@@ -197,10 +197,11 @@ change it (see the build rule below); the dry run records the final size.
   taken in a `random.Random(0)` shuffle (as `vocab/common.py`, `types_at()`); a set with fewer than
   B French tokens stops the build. For the 214,489-row sets B = 6,500,000; the smallest anchor,
   `ft_un_rep`, has 6,576,020 French tokens (counted on E0.5's file), a margin of about 1.2%. For
-  the 198,333-row histogram (`rep_dedup`, `div_dd` and OPEN DECISION 5's `div_narrow_dd`) 6.5M is
+  the 198,333-row histogram (`rep_dedup`, `div_dd` and `div_narrow_dd`) 6.5M is
   out of reach: the feasibility run counts 6,131,873 (`rep_dedup`) and 6,219,966 (`div_dd`) French
-  tokens (descriptive; the earlier *derived* "about 6.08M" underestimated them, build spec A23). A lower
-  B, proposed 6,000,000, is fixed before the dry run and applied to both sides of that pair. Both
+  tokens (descriptive; `div_narrow_dd` French token count to fill from the dry run; the earlier
+  *derived* "about 6.08M" underestimated them, build spec A23). A lower
+  B, proposed 6,000,000, is fixed before the dry run and applied to all three sets on that histogram. Both
   budgets are **to check in the dry run**, which records every set's French token count.
 - *Duplicate sources:* `1 − (distinct source strings / rows)`, on the raw source line
   (`e05_build.py`, `duplicate_source_fraction`).
@@ -225,39 +226,32 @@ change it (see the build rule below); the dry run records the final size.
      - target rows are processed in decreasing distance from the median pool key at that length;
      - where the lower and upper neighbours are equally near, the lower one is taken;
      - a pool smaller than its targets at any length stops the build.
-  4. Caps: 42,000 / 58,000 as built (OPEN DECISION 3; recommended: keep them). They were tuned once,
+  4. Caps: 42,000 / 58,000 as built (Decision 3). They were tuned once,
      before any run, to the diverse half's 33,874 source and 43,021 French types.
 - **`div_narrow`.** The candidates are the diverse UN candidates (486,475 rows). The target is
   `ft_un_rep`'s exact length histogram and its coverage: 25,134 source word types and 32,684 French
-  types at 6.5M French tokens, under the measure in OPEN DECISION 1. The rule is OPEN DECISION 2.
-  Its recommendation was updated on 2026-10-19 to its rule c2, after the feasibility run showed
-  that the rule first recommended, A_narrow's rule applied the other way round, cannot narrow at
-  this histogram. That first rule:
-  1. cap the candidates at the Ke most frequent source words and Kf most frequent French words of
-     the candidate pool;
-  2. nearest-neighbour match each `ft_un_rep` row on `log(1 + maxrank)` within its length (seed 42);
-  3. take (Ke, Kf) from a grid fixed in the registered text (proposed: Ke and Kf in steps of 1,000).
-     The pair chosen is the one that minimises the larger of the two relative type differences from
-     the target. If no pair brings both within ±2%, the build stops.
+  word types at B = 6,500,000 French tokens (Decision 1(b)), tolerance ±2% on both sides. The rule
+  is rule c2 (Decision 2; `phase0/next/e06_build_spec.md` §6.5):
+  1. order candidates within each length bucket by a blend, with weight λ, of the log pretraining
+     ranks of the row's rarest source word (from `train.clean.en`) and rarest French word (from
+     `train.clean.fr`, pinned `b0a6ba91…`);
+  2. within each length bucket, draw at random from the fraction q of candidates with the most
+     frequent rarest words under that ordering, matching `ft_un_rep`'s exact length histogram;
+  3. search the grid K = 200 (q in steps of 0.005) × λ ∈ {0, 0.05, …, 1} for the pair (q, λ) that
+     minimises the larger of the two relative type differences from the target (source and French
+     word types), breaking ties to the larger q, then the smaller λ. If no pair brings both within
+     ±2%, the build stops.
 
   Measured feasibility (`e06_build.py --feasibility`, 2026-10-19, on the M5 Max reference
-  interpreter from the pinned inputs; every option built for measurement only, not for training;
-  `phase0/next/e06_feasibility/`): at `ft_un_rep`'s histogram, every bucket of 36 or more tokens
-  holds no more diverse candidates than it needs, so any rule must take all 30,197 of those rows,
-  and caps that keep them are no caps. Differences from the target (source / French types):
-  - OD 2(a): +23.1% / +23.0% under any OD 1 measure; OD 2(b): +34.7% / +31.8%;
-  - OD 2(c): with OD 1(b), −5.7% / +5.8% at its best point, so the build stops; with OD 1(a),
-    +0.1% / +9.5% (French left free); with OD 1(d), −15.8% / −2.7%;
-  - OD 2 c2: with OD 1(b), −0.3% / +0.3% (25,068 / 32,773; q = 0.725, λ = 0.55), the only rule
-    within ±2% on both sides; with OD 1(a), +0.0% / −7.8%; with OD 1(d), −15.7% / −4.9%.
-
-  Under OD 1(d) every rule passes its own test, because `ft_un_div` itself is within +1.9% of
-  `ft_un_rep` on news-commentary coverage. The (c) family runs from 21,158 source types (q = 0) to
-  33,858 (q = 1, equal to a random draw at the histogram); the earlier 20,284 and 34,070 had no
-  script and are not reproduced. Every option keeps mean QE at 0.8990 (`ft_un_div`'s) and shares
-  about 127,000 of its 214,489 rows with `ft_un_div` (126,844-128,334, the 30,197 forced rows
-  among them). OD 1(c) is not built by the script (see OPEN DECISION 1). The dry run with the
-  chosen decisions replaces these numbers.
+  interpreter from the pinned inputs; `phase0/next/e06_feasibility/`): at `ft_un_rep`'s histogram,
+  every bucket of 36 or more tokens holds no more diverse candidates than it needs, so any rule
+  must take all 30,197 of those rows (shared with `ft_un_div`), and narrowing acts only on shorter
+  rows. Under rule c2 with Decision 1(b), `div_narrow` reaches −0.3% / +0.3% from the target
+  (25,068 source / 32,773 French types; q = 0.725, λ = 0.55), keeps mean QE at 0.8990
+  (`ft_un_div`'s), and shares 126,893 of its 214,489 rows with `ft_un_div` (the 30,197 forced rows
+  among them). The (c) family runs from 21,158 source types (q = 0) to 33,858 (q = 1, equal to a
+  random draw at the histogram); the earlier 20,284 and 34,070 had no script and are not
+  reproduced. The dry run replaces these numbers.
   `div_narrow` has no repeated source 8-gram by construction, since every candidate has `rep = 0`
   over the whole band.
 - **`rep_dedup` and `div_dd`.**
@@ -281,11 +275,15 @@ change it (see the build rule below); the dry run records the final size.
      to the definition above (Mac, Python 3.14.3; 5,242,970 source words per side) gives mean
      `rep` 0.378 and 25,256 source word types for `rep_dedup`, and 33,098 for `div_dd`. These are
      scratch values, to be replaced by `e06_build.py`'s dry run.
-- **`div_narrow_dd` (only if OPEN DECISION 5(b)).** `div_narrow`'s rule (OPEN DECISION 2), with
-  `rep_dedup` in place of `ft_un_rep`: the diverse UN candidates, matched to `rep_dedup`'s exact
-  length histogram and to its coverage under OPEN DECISION 1's measure (French at the lower
-  budget B), within ±2%, or the build stops. Measured in the feasibility run: as for `div_narrow`,
-  only OD 2 = c2 with OD 1(b) is within ±2% on both sides (OPEN DECISION 5).
+- **`div_narrow_dd`.** `div_narrow`'s rule (rule c2, Decision 2), with `rep_dedup` in place of
+  `ft_un_rep` (Decision 5(b)): the diverse UN candidates, matched to `rep_dedup`'s exact length
+  histogram (198,333 rows) and to its coverage — source word types and French word types at the
+  lower budget B = 6,000,000 (Decision 1(b); feasibility-run target 25,256 source types and 32,562
+  French types, fixed by the dry run) — within ±2% on both sides, or the build stops. Measured in
+  the feasibility run under rule c2 with Decision 1(b): −0.2% / +0.3% from target (q = 0.805,
+  λ = 0.6); exact type counts and other properties are to fill from the dry run. `div_narrow_dd`
+  has no repeated source 8-gram by construction, since every candidate has `rep = 0` over the whole
+  band.
 - **Random draws keep top-band rows** at their base rate (E0.5's rule). The share of rows at or
   above the top-band threshold (QE ≥ 0.8959) is 9.1% in R0 and 11.7% in A_narrow. The manifest
   counts the exact overlap of every set with `ft_topk` and with each anchor. For example,
@@ -301,7 +299,7 @@ change it (see the build rule below); the dry run records the final size.
   (`~/mt_local/phase0_final/e05_results/data/phase0_e05/manifest.json`);
 - the v1.1 pretraining corpus `train.clean.en`, used only for `maxrank` (`7230adc6…`, as the
   feasibility run records it), and its French side `train.clean.fr` (`b0a6ba91…`), set-defining
-  if OPEN DECISION 2 = c2.
+  under rule c2 (Decision 2).
 
 **As a fail-closed check, the build recomputes E0.5's UN split from the pinned inputs and must
 reproduce `ft_un_div` and `ft_un_rep` byte for byte.** It uses the stratified matching defined
@@ -311,16 +309,21 @@ tables differ from the box's 3.12.15, and the build stops. The build script must
 the scratch index files `vocab/R0.npy` and `vocab/A_narrow_42_58.npy` row for row on the
 interpreter that wrote them, before it is moved to the box.
 
-**Runs.** 8 sets x seeds **42, 1, 2, 3, 4** = 40 runs (45 if OPEN DECISION 5(b) adds the ninth
-set), on one machine in one session. Every run uses:
+**Runs.** 9 sets x seeds **42, 1, 2, 3, 4** = 45 runs (derived: 9 x 5), on one machine in one
+session. Every run uses:
 - lr_scale 1.0 and spike guard off (D9);
 - the final checkpoint with `--keep-last 1` (E0.4's recorded deviation from D8, kept for
   comparability);
-- the same v1.1 averaged base checkpoint and the same 10,000 steps;
-- the same evaluation: newstest2014 and heldout_un, `--max-src-tokens 254`.
+- the same v1.1 averaged base checkpoint and the same 10,000 steps (including the 198,333-row sets;
+  Decision 8);
+- the same evaluation: newstest2014 (deciding) and heldout_un (reported only), `--max-src-tokens
+  254`, plus FLORES+ devtest (reported only; the author handles its access terms and no script
+  handles credentials); the evaluation writes every system's decoded outputs with their sha256,
+  from which the secondary metrics of Decision 11 (chrF, chrF++, MetricX-24, COMET-22 flagged, and
+  ForgetGenUse) are computed.
 
 At 10,000 steps the 214,489-row sets make 9.0 passes (PROTOCOL "E0.5"; the vocab memo's "about 11"
-disagrees and is not used) and the 198,333-row pair about 9.7 (*derived*: 192 x 10,000 / 198,333).
+disagrees and is not used) and the three 198,333-row sets about 9.7 (derived: 192 x 10,000 / 198,333).
 The baseline is re-evaluated on the new box and recorded beside E0.4's and E0.5's 35.31 / 46.83. A
 difference is reported, not a stop, because every contrast is within this one batch.
 
@@ -333,8 +336,8 @@ BLEU have less than 80% power. Seeds may not be added after results exist.
 
 **Measured on the sets before any run** (Mac, real data; the run of record is built where it
 trains). The feasibility file is headed "measured 2026-10-17", but the file was written on
-2026-10-16 (**to check** the date). "n.m." means not measured yet: the registered version must fill
-those cells from a dry run of the fail-closed build. Cells marked "feasibility run" come from
+2026-10-16 (**to check** the date). Cells marked "to fill from the dry run" are filled by the dry
+run of the fail-closed build before registration. Cells marked "feasibility run" come from
 `e06_build.py --feasibility` (2026-10-19, `phase0/next/e06_feasibility/`), which built every option
 for measurement only and also rebuilt R0 and A_narrow at seed 42 with the sha256 of the scratch
 index files; the dry run with the chosen decisions replaces them.
@@ -346,17 +349,22 @@ index files; the dry run with the chosen decisions replaces them.
 | `ft_un_random` | 214,489 | 58,441 | 69,320 | 0.087 | 0.23% | 0.8629 | 0.714 | 38.9% | 37.9% |
 | `R0` | 214,489 | 62,000 | 72,574 | 0 | 0 | 0.8613 | 0.693 | 38.2% | 37.7% (feasibility run) |
 | `A_narrow` | 214,489 | 33,562 | 43,703 | 0 | 0 | 0.866 | 0.698 | 38.3% (feasibility run; the vocab memo printed 38.2%) | 37.8% (feasibility run) |
-| `div_narrow` | 214,489 | 25,068 (feasibility run, OD 2 = c2 with OD 1(b); target 25,134 ±2%) | 32,773 (same; target 32,684 ±2%) | 0 by construction | 0 by construction | 0.8990 (same) | 0.784 (same) | 37.1% (same) | 37.1% (same) |
-| `rep_dedup` | 198,333 | 25,256 (scratch rebuild and feasibility run, OD 4(a); the unrecorded feasibility draw's 25,296 is not used) | 32,562 at B = 6,000,000 (feasibility run) | 0.378 (scratch rebuild and feasibility run; the unrecorded draw's 0.379 is not used) | 0.00% | 0.8993 (feasibility run) | 0.811 (feasibility run) | 37.3% (feasibility run) | 36.7% (feasibility run) |
+| `div_narrow` | 214,489 | 25,068 (feasibility run, rule c2, Decision 1(b); target 25,134 ±2%) | 32,773 (same; target 32,684 ±2%) | 0 by construction | 0 by construction | 0.8990 (same) | 0.784 (same) | 37.1% (same) | 37.1% (same) |
+| `rep_dedup` | 198,333 | 25,256 (scratch rebuild and feasibility run, Decision 4(a); the unrecorded feasibility draw's 25,296 is not used) | 32,562 at B = 6,000,000 (feasibility run) | 0.378 (scratch rebuild and feasibility run; the unrecorded draw's 0.379 is not used) | 0.00% | 0.8993 (feasibility run) | 0.811 (feasibility run) | 37.3% (feasibility run) | 36.7% (feasibility run) |
 | `div_dd` | 198,333 | 33,098 (scratch rebuild and feasibility run) | 41,813 at B = 6,000,000 (feasibility run) | 0 by construction | 0 by construction | 0.8990 (feasibility run) | 0.783 (feasibility run) | 36.9% (feasibility run) | 36.9% (feasibility run) |
+| `div_narrow_dd` | 198,333 | to fill from the dry run (feasibility run, rule c2, Decision 1(b): −0.2% from target 25,256 ±2%; q = 0.805, λ = 0.6) | to fill from the dry run at B = 6,000,000 (feasibility run: +0.3% from target 32,562 ±2%) | 0 by construction | 0 by construction | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
 
 Notes on the table:
 - "Pair in pretraining" is E0.5's exact-pair measure and "source in pretraining" is the vocab memo's
   normalised-source measure. They are different statistics.
 - "Literalness" is the vocab memo's word-for-word measure (a Dice dictionary from 1.5M pretraining
   pairs, 5-character prefix match). It is good for ranking and crude as an absolute value.
-- `rep_dedup`'s and `div_dd`'s types are counted over 5,242,970 source words each, fewer than the
-  214,489-row sets', so they are comparable with each other but not directly with `ft_un_rep`'s.
+- `rep_dedup`'s, `div_dd`'s and `div_narrow_dd`'s types are counted over 5,242,970 source words
+  each (shared source-length histogram), fewer than the 214,489-row sets', so they are comparable
+  with each other but not directly with `ft_un_rep`'s.
+- Additional pre-tag descriptive covariates (N1 n-gram TTR/recurrence/entropy, N2 bigram-coverage
+  filter shares, and Decision 1 subword coverage) are defined and tabulated under *Descriptive
+  covariates computed before the tag* below.
 
 What follows from the table, and bears on how the outcomes may be read:
 - **A_narrow narrows the vocabulary and leaves the measured QE-linked properties at the random
@@ -377,19 +385,24 @@ What follows from the table, and bears on how the outcomes may be read:
   v9 tokens seen at least 5 times (95.29) lies between the diverse half's (94.98) and R0's (96.00).
   If narrowness only matters through news words, S may absorb part of a vocabulary effect.
 - **Pretraining exposure is close but not equal.** On the source measure it is 38.3% for A_narrow
-  and 38.2% for R0 (feasibility run) against 36.8% for the diverse half. This is reported, not matched (OPEN DECISION 7).
+  and 38.2% for R0 (feasibility run) against 36.8% for the diverse half. This is reported, not matched (Decision 7).
 - **The `ft_un_rep` against `div_narrow` pair also differs in exact duplicates** (8.45% against 0%
   by construction), probably in French-side features (the repetitive half has a repeated French
   8-gram in 79.7% of rows against 23.0% for the diverse half, and literalness 0.810 against 0.783,
-  vocab memo; for `div_narrow` under c2 with OD 1(b) the feasibility run gives literalness 0.784,
-  and its French recurrence is not measured), and in whatever choosing rows by their rarest
-  word's frequency shifts. The `rep_dedup` against `div_dd` pair is not coverage-matched (25,256
-  against 33,098 source types, scratch rebuild and feasibility run) and differs in literalness
-  (0.811 against 0.783, feasibility run); French recurrence is not measured for either set. No single pair in the eight sets holds both coverage and
-  duplicates fixed while repetition varies (OPEN DECISION 5).
-- **Two checks are still owed before the tag, both CPU work on the Mac** (OPEN DECISION 16; its
+  vocab memo; for `div_narrow` under rule c2 with Decision 1(b) the feasibility run gives
+  literalness 0.784, and its French recurrence is to fill from the dry run under N1), and in
+  whatever choosing rows by their rarest word's frequency shifts. The `rep_dedup` against `div_dd`
+  pair is not coverage-matched (25,256 against 33,098 source types, scratch rebuild and feasibility
+  run) and differs in literalness (0.811 against 0.783, feasibility run); French recurrence is to
+  fill from the dry run under N1 for both sets. The ninth set `div_narrow_dd` against `rep_dedup`
+  (Decision 5(b)) is the one pair that holds both coverage (Decision 1(b)) and exact duplicates
+  fixed while repetition varies, leaving French-side features and rarest-word selection's side
+  effects free.
+- **Two checks are still owed before the tag, both CPU work on the Mac** (Decision 16; its
   status on 2026-10-19: piece types computed for the six E0.5 sets, R0 and A_narrow, still owed
-  for the new sets; newstest2014 now on the M5 Max, its coverage check not yet run). The
+  for the four new sets `div_narrow`, `rep_dedup`, `div_dd` and `div_narrow_dd` — to fill from the
+  dry run; newstest2014 now on the M5 Max, its coverage check not yet run — to fill from the dry
+  run). The
   vocabulary was measured in `\w+` word types and the model sees SentencePiece pieces, so
   piece-type counts and piece-frequency profiles of every new set are re-checked. The vocab memo
   had no SentencePiece model, but the HF release `euswbnix/transformer-wmt14-enfr-base` ships it,
@@ -403,8 +416,8 @@ What follows from the table, and bears on how the outcomes may be read:
   Machine_translation `data_enfr_v1/test.{en,fr}` (sha256 `967dca93…` / `82526d36…`, equal to
   E0.5's BLEU cache), copied to the M5 Max for the 2026-10-19 ForgetGenUse run; it replaces the planned fetch from
   `wmt/wmt14@b199e406`. newstest2014 may be measured
-  descriptively, but **no test set may be used to define or tune any set** (OPEN DECISION 16 says
-  what each check may change).
+  descriptively, but **no test set may be used to define or tune any set** (Decision 16: the
+  newstest2014 check is descriptive only and cannot change any set, cap, tolerance or rule).
 
 **The contrasts.** Each is a BLEU difference on newstest2014, oriented so that a positive value is
 the registered direction:
@@ -415,18 +428,22 @@ the registered direction:
 | **S** | BLEU(`A_narrow`) − BLEU(`ft_un_div`) | the rest of QE selection costs |
 | **C1-beyond-coverage** | BLEU(`div_narrow`) − BLEU(`ft_un_rep`) | the repetitive half costs beyond coverage (duplicates, French-side features and rarest-word selection's side effects left free) |
 | **C1-beyond-duplicates** | BLEU(`div_dd`) − BLEU(`rep_dedup`) | the repetitive side costs beyond exact duplicates (vocabulary and French-side features left free) |
-| C1-beyond-both (only if OPEN DECISION 5(b) adds `div_narrow_dd`) | BLEU(`div_narrow_dd`) − BLEU(`rep_dedup`) | the repetitive side costs beyond exact duplicates and the matched coverage measure together (French-side features and rarest-word selection's side effects left free) |
+| **C1-beyond-both** | BLEU(`div_narrow_dd`) − BLEU(`rep_dedup`) | the repetitive side costs beyond exact duplicates and the matched coverage measure together (French-side features and rarest-word selection's side effects left free) |
 | precondition P | BLEU(`R0`) − BLEU(`ft_un_div`) (= N + S) | there is a gap to divide |
 | bridge Q1′ | BLEU(`ft_un_div`) − BLEU(`ft_un_rep`) | E0.5's Q1 again |
 | bridge Q2′ | BLEU(`ft_un_random`) − BLEU(`ft_un_div`) | E0.5's Q2 again |
-| V (only if OPEN DECISION 18 registers it) | BLEU(`ft_un_div`) − BLEU(`div_narrow`) | narrowing the repetition-free top-band rows by rarest-word selection costs (smaller vocabulary, plus whatever that selection shifts, such as genre or difficulty) |
+| **V** | BLEU(`ft_un_div`) − BLEU(`div_narrow`) | narrowing the repetition-free top-band rows by rarest-word selection costs (smaller vocabulary, plus whatever that selection shifts, such as genre or difficulty) |
 
 **The rule, for every contrast.** E0.5's rule, unchanged. A gap counts only if it exceeds the
 seed-noise floor (the larger seed sd of the two sets) *and* is Welch-significant at 0.05, using the
 exact critical value at the fractional df (`phase0/probe_stats.py`). Five seeds per set. A contrast
 that does not clear the rule is **not detected**, with its bound beside it. The outcomes are applied
 by `phase0/e06_report.py` to newstest2014. As in E0.5, there is no correction for multiple contrasts
-(OPEN DECISION 9); E0.5's simulation put the rule's false-alarm rate at 3.4-4.5% per contrast.
+in the deciding rule (Decision 9); E0.5's simulation put the rule's false-alarm rate at 3.4-4.5%
+per contrast, and all six primary contrasts (N, S, C1-beyond-coverage, C1-beyond-duplicates,
+C1-beyond-both, and V) are reported together, whatever they say. Beside each of those six primary
+contrasts, `phase0/e06_report.py` also prints a Holm column giving its Holm-adjusted Welch p-value
+over the six primary contrasts; the Holm column is reported and decides nothing.
 Every outcome reading below is the only reading of that outcome, and the one to be registered
 with the tag; the plan and the EAMT outline point here.
 
@@ -484,7 +501,8 @@ reading about narrowness is offered: there is no gap to divide.
 
 *C1-beyond-coverage — does the repetitive half cost beyond vocabulary coverage?*
 - **YES.** The repetitive half is worse than a repetition-free set from the top band with the same
-  size, length histogram, source and coverage (under the measure in OPEN DECISION 1). The
+  size, length histogram, source and coverage (source word types and French word types at
+  B = 6,500,000, within ±2% on both sides; Decision 1(b)). The
   repetitive half, with its exact duplicates and French-side features left free (and whatever
   choosing `div_narrow`'s rows by their rarest word's frequency shifts), costs beyond that coverage
   measure, which answers objection 1 for that measure only. It is not shown that repetition alone
@@ -508,34 +526,46 @@ reading about narrowness is offered: there is no gap to divide.
 - **REVERSED.** The diverse partner is worse. This is reported, and no reading about repetition is
   offered.
 
-*C1-beyond-both (only if OPEN DECISION 5(b) adds `div_narrow_dd`) — does the gap survive removing
-exact duplicates and matching coverage together?*
+*C1-beyond-both — does the gap survive removing exact duplicates and matching coverage together?*
 - **YES.** The repetitive side without its duplicate sources is still worse than a diverse set of
-  the same size, length histogram, source and coverage (OPEN DECISION 1's measure). It costs
+  the same size, length histogram, source and coverage (source word types and French word types at
+  B = 6,000,000, within ±2% on both sides; Decision 1(b)). It costs
   beyond exact duplicates and that coverage measure together, with French-side features and
   whatever rarest-word selection shifts left free. It is not shown that repetition alone does.
 - **NOT DETECTED.** Not detected, with its bound; no reading.
 - **REVERSED.** Reported by direction alone; no reading.
 
-If both C1 contrasts are YES, neither strand alone explains the gap: the repetitive side costs more
-beyond coverage (with duplicates present) and beyond exact duplicates (with coverage not matched).
-Unless OPEN DECISION 5(b) adds `div_narrow_dd`, no pair holds both fixed, and the paper says so. If
-it is added, C1-beyond-both is reported beside the two, by its own outcome above, whatever they
-show; it is the only contrast that holds both fixed, and no reading combines it with the other two
-beyond what each states.
+If both C1-beyond-coverage and C1-beyond-duplicates are YES, neither strand alone explains the
+gap: the repetitive side costs more beyond coverage (with duplicates present) and beyond exact
+duplicates (with coverage not matched). C1-beyond-both is reported beside the two, by its own
+outcome above, whatever they show; it is the only contrast that holds both fixed, and no reading
+combines it with the other two beyond what each states.
+
+*V — does narrowing the repetition-free top-band rows by rarest-word selection cost?* (Decision 18;
+`ft_un_div` and `div_narrow` share 126,893 of their 214,489 rows in the feasibility run under rule
+c2, including all 30,197 rows of 36 or more tokens, so V compares the two sets only on their
+shorter rows.)
+- **DETECTED** (`div_narrow` below `ft_un_div`): narrowing the non-repetitive half's vocabulary by
+  rarest-word selection (which may also shift genre or difficulty) cost BLEU. It does not show
+  that vocabulary size did. C1-beyond-coverage is reported beside it as detected or not detected,
+  with its bound, and neither account is called the leading one.
+- **NOT DETECTED.** Reported with its bound and no reading.
+- **REVERSED.** Reported by direction alone.
 
 *Bridges.* Q1′ and Q2′ replicate E0.5 if they clear the rule in the same direction. They are never
 pooled with E0.5's numbers. If Q1′ is not detected or reversed on the new box, the C1 contrasts
-(and C1-beyond-both, if added) are reported by their letters alone. If Q2′ is not detected or reversed, N and S are likewise reported
+(C1-beyond-coverage, C1-beyond-duplicates and C1-beyond-both) are reported by their letters alone.
+If Q2′ is not detected or reversed, N and S are likewise reported
 by their letters alone: no Joint reading (not even as a division of P) and no reading about the
 cause of E0.5's Q2, as PROTOCOL's E0.5 reports Q2 "by its letter alone" when Q1 is NO or
 REVERSED. The stricter of the two possible rules is registered because the anchor that failed is
 `ft_un_div`'s gap to random UN text, the gap N and S were built to explain.
 
 *Reported and deciding nothing:*
-- R0 against `ft_un_random`: does removing repeated rows from random text matter?
+- R0 against `ft_un_random`: does removing repeated rows from random text matter? (Both `R0` and
+  `ft_un_random` are reported; Decision 14.)
 - A_narrow against `ft_un_random`.
-- All eight sets on heldout_un. One reading is stated now, on one detected contrast only (E0.5:
+- All nine sets on heldout_un. One reading is stated now, on one detected contrast only (E0.5:
   `ft_un_div` 44.72 against `ft_un_random` 47.03; R0 was not run): if `ft_un_div` is detected
   below A_narrow in domain, the in-domain loss is not explained by source word-type count alone,
   since the two sets match on it. In-domain coverage and genre or style both remain open, since
@@ -551,7 +581,17 @@ REVERSED. The stricter of the two possible rules is registered because the ancho
   extra checkpoint is kept). Waldendorf et al. (App. G.2) report filtering effects shrinking with
   more updates, so a reviewer will ask whether the 10,000-step gap is stable. The deciding
   checkpoint stays the final one.
-- The secondary metrics of OPEN DECISION 11.
+- The Holm column in `phase0/e06_report.py`: beside each of the six primary contrasts (N, S,
+  C1-beyond-coverage, C1-beyond-duplicates, C1-beyond-both, V), its Holm-adjusted Welch p-value
+  over those six contrasts (Decision 9).
+- The secondary metrics and second test set of Decision 11: chrF, chrF++ (chrF with word order 2),
+  MetricX-24, COMET-22 (flagged: same family as the selector) and ForgetGenUse on newstest2014,
+  plus FLORES+ devtest (sentence-level, 1,012 sentences) as the second out-of-domain en-fr test
+  set. All are computed from every system's saved decoded outputs (written with their sha256) and
+  decide nothing; BLEU on newstest2014 stays the deciding measure.
+- The pre-tag descriptive covariates (N1, N2, subword coverage of Decision 1, normalised-source
+  deduplication rates of Decision 4(b)) and the descriptive newstest2014 coverage check of
+  Decision 16.
 
 **Tokens.** Equal steps means equal sentence pairs, so the arms of each contrast make the same
 number of passes over the same number of rows. Tokens differ because the texts differ (in E0.5 the
@@ -563,8 +603,9 @@ unchanged. For each contrast the report prints:
   two sets' own dev-BLEU slopes over the second half of training.
 
 A bound above the contrast's noise floor qualifies its verdict line. The piece-level imbalance of
-the new pairs is **not measured** yet; it is computed on the Mac before the tag, with the release's
-SentencePiece model (OPEN DECISION 16).
+the new pairs (N, S, P, C1-beyond-coverage, C1-beyond-duplicates, C1-beyond-both, and V) is **to
+fill from the dry run**; it is computed on the Mac before the tag, with the release's
+SentencePiece model (Decision 16).
 
 **Not to be done after seeing results:** more sets, more seeds, other step counts, other caps,
 another coverage measure, tolerance or narrowing rule, a different statistic or threshold, another
@@ -572,212 +613,369 @@ deciding test set, or any pooling with E0.4's, E0.5's or the lr-1.0 control's nu
 
 This is E0.6: an explanatory probe, not a gate.
 
-**Cost and what to rent** (*derived*):
-- 40 runs on four cards is 10 waves. E0.5's 30 runs took 8 waves, in 2 h 54 min including the
-  25-minute cache warm-up (`phase0/README.md`, 21:24-00:18 UTC), so E0.6 needs roughly 3.5 h by
-  waves, or 3.9 h at E0.5's 0.39 GPU-hours per run: about 3.5-4 h on a 4x RTX 5090 box, about
-  14-16 GPU-hours. With OPEN DECISION 5(b), 45 runs: 2 more waves, about 2 GPU-hours and about
-  0.5 h more.
-- Disk is about 130 GB (40 runs x 3 GB + 10, by `e05_run.sh`'s estimate).
-- At the llm memo's $0.60-0.80 per GPU-hour that is about $8-13.
+**Cost and what to rent** (training runs; all derived figures marked):
+- 45 runs (derived: 9 sets × 5 seeds) on four cards is 12 waves (derived: ceil(45 / 4) = 12).
+  E0.5's 30 runs took 8 waves, in 2 h 54 min (174 min) including the 25-minute cache warm-up
+  (`phase0/README.md`, 21:24-00:18 UTC), so E0.6 needs roughly 4.1 h by waves (derived: 25 min +
+  12 × (174 − 25) / 8 min = 248.5 min ≈ 4.14 h; 16.6 GPU-hours on four cards, derived: 4.14 × 4),
+  or 4.4 h at E0.5's 0.39 GPU-hours per run (17.55 GPU-hours, derived: 45 × 0.39; 4.39 h on four
+  cards, derived: 17.55 / 4): about 4.1-4.4 h on a 4x RTX 5090 box, about 16.6-17.6 GPU-hours.
+- Disk is about 145 GB (derived: 45 runs × 3 GB + 10 GB, by `e05_run.sh`'s estimate).
+- At the llm memo's $0.60-0.80 per GPU-hour, E0.6 training is about $10-14 (derived:
+  16.6 × $0.60 = $9.96 to 17.55 × $0.80 = $14.04).
+- Same rental with E0.6-LR (Decision 17, registered in its own section `tree/prereg_e06_lr.md`):
+  E0.6-LR adds 30 runs (derived: 3 × 2 × 5), 8 waves (derived: ceil(30 / 4)), about 11.7 GPU-hours
+  (about 12 GPU-hours, derived: 30 × 0.39), about 90 GB incremental disk (derived: 30 × 3 GB), and
+  about $7-9 (derived: 11.7 × $0.60 = $7.02 to 11.7 × $0.80 = $9.36), bringing the combined
+  training rental to 75 runs (derived: 45 + 30), 20 sequential waves (derived: 12 + 8), about
+  28.3-29.3 GPU-hours (derived: 16.6 + 11.7 = 28.3 to 17.55 + 11.7 = 29.25; about 7.1-7.3 h on
+  four cards, derived: 28.3 / 4 = 7.08 to 29.25 / 4 = 7.31), about 235 GB disk (derived:
+  75 × 3 + 10), and about $17-23 (derived: 28.3 × $0.60 = $16.98 to 29.25 × $0.80 = $23.40). GPU time for MetricX-24 and COMET-22
+  scoring (Decision 11) is additional and not estimated in the draft's figures.
 
-### OPEN DECISIONS (E0.6)
+### Descriptive covariates computed before the tag
 
-This is the full list, and the only one. `WMT2027_PLAN.md` §7 gives its date and the inputs to
-prepare for it, `eamt2027_outline.md` §9 names the decisions each paper slot depends on, and
-`reading_list.md` §3 names the number of each decision it discusses.
+All covariates in this subsection are computed before the tag, reported alongside the pre-run
+measurements, and decide nothing; they match no set and no arm is built from them. Every cell not
+already measured in the 2026-10-19 checks is filled from the dry run's set files.
 
-1. **Coverage measure that `div_narrow` is matched on.** Options:
-   - (a) source word types only, the measure the feasibility number used;
-   - (b) source *and* French word types (French at a fixed 6.5M tokens);
-   - (c) Saunders & DeNeefe's measure: the share of the base model's subword vocabulary that appears
-     at least once in the set, source and target separately (target was their strongest correlate).
-     It needs the base model's SentencePiece model, which the HF release ships, so it is CPU work
-     on the Mac; their number is not comparable to word types until computed;
-   - (d) coverage of a generic non-test text, for example news-commentary v9 tokens seen at least 5
-     times.
+**N1 — n-gram type/token ratios, recurrence shares and unigram entropy.** Tokens are lowercased
+`\w+` (as everywhere in E0.6). For each of the nine sets, and separately for the source side and
+the French side:
+- for n in {1, 2, 3, 4, 8}: the type/token ratio of n-grams (distinct n-grams / n-gram occurrences;
+  a row shorter than n has none);
+- for n in {1, 2, 3, 4, 8}: the recurrence share: the fraction of n-gram occurrences whose n-gram
+  also occurs in at least one OTHER row of the same set;
+- the unigram entropy in bits (Shannon, over the set's token frequencies).
 
-   Measured on 2026-10-19 ("Measured feasibility" above; `phase0/next/cpu_items/item1_coverage/`,
-   descriptive, an independent check agrees, its `REVIEW_NOTES.md` corrects some README wording):
-   - under (b), only OPEN DECISION 2's rule c2 brings `div_narrow` within ±2% on both sides; under
-     (a), (c) and c2 meet the source side and leave French types at +9.5% and −7.8%;
-   - (d) does not separate the sets: `ft_un_div` is already within +1.9% of `ft_un_rep` on it, so
-     every rule passes, and the sets it accepts are 15.7-34.7% off `ft_un_rep` in source types;
-   - (c) was computed for the six E0.5 sets, R0 and A_narrow with the release's model (sha256
-     checked). In piece types `ft_un_rep` is 6.8% (source) and 6.5% (target) below `ft_un_div`,
-     against 25.8% and 24.0% in word types. A_narrow, within −0.9% / +1.6% of `ft_un_div` in word
-     types, covers 4.5% more source and 9.7% more target pieces, outside ±2%: matching on word
-     types did not match piece coverage. `div_narrow` under (c) is not built by the script and not
-     measured; its target would be `ft_un_rep`'s 17,310 source and 18,979 target piece types.
+Reason: Decision 1 matches the number of word types only; these show what remains unmatched
+(frequency profile, shared word sequences).
 
-   Whatever is chosen, a test set may not be used to define it. **Recommendation: (b), with ±2% on
-   both sides**, which the feasibility run reaches only with OPEN DECISION 2 = c2. The ±2%
-   tolerance is what A_narrow as built satisfies (−0.9% and +1.6%). Also compute (c) for all
-   eight sets on the Mac before the tag and register it as a reported covariate. If (c) separates `div_narrow` from `ft_un_rep` clearly, the author decides before any
-   run whether to re-match on (c).
-2. **The narrowing rule for `div_narrow`.** Options:
-   - (a) caps plus nearest-neighbour matching on `log(1 + maxrank)` to `ft_un_rep`'s rows, which is
-     A_narrow's rule the other way round;
-   - (b) caps plus a random draw at the histogram;
-   - (c) a one-parameter family: within each length bucket, draw at random from the fraction q of
-     candidates with the most frequent rarest word, and search q to hit the target. Its two ends
-     measure 21,158 (q = 0) and 33,858 (q = 1, a random draw) source types in the feasibility run;
-     the earlier 20,284 and 34,070 had no script and are not reproduced;
-   - (c2) (added 2026-10-19, the PROPOSAL "c2" of `phase0/next/e06_build_spec.md` §6.5): as (c),
-     but candidates are ordered by a blend, with weight λ, of the log pretraining ranks of the
-     row's rarest source word and rarest French word; grid λ ∈ {0, 0.05, …, 1} × q in steps of
-     0.005, ties to the larger q, then the smaller λ. It makes `train.clean.fr` (pinned
-     `b0a6ba91…`) a set-defining input.
+*Source side (N1):*
 
-   Measured ("Measured feasibility" above): (a) and (b) cannot narrow at this histogram (30,197
-   forced rows); under OD 1(b), (c) reaches −5.7% / +5.8% at best, so the build stops, and c2
-   reaches −0.3% / +0.3%, the only rule within ±2% on both sides; the ninth set behaves the same
-   way (OPEN DECISION 5). Whichever rule is chosen, every row of 36 or more tokens in `div_narrow`
-   is a row of `ft_un_div`, so the narrowing acts only on shorter rows (the build spec, A24,
-   proposes that the C1-beyond-coverage and V readings say so).
+| set | TTR n=1 | TTR n=2 | TTR n=3 | TTR n=4 | TTR n=8 | rec n=1 | rec n=2 | rec n=3 | rec n=4 | rec n=8 | unigram entropy (bits) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ft_un_div` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `ft_un_rep` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `ft_un_random` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `R0` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `A_narrow` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_narrow` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `rep_dedup` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_dd` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_narrow_dd` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
 
-   **Recommendation (recommendation updated 2026-10-19 after the feasibility run): c2, with OD
-   1(b).** The earlier recommendation, (a) for symmetry with A_narrow and (c) if (a) cannot reach
-   ±2%, stops the build under OD 1(b). If OD 1(a) is chosen instead, (c) is feasible (+0.1% source
-   types) with one parameter, and French types are left at +9.5%. The grid and the tie rule are
-   fixed in the registered text.
-3. **A_narrow's caps.** Keep 42,000 / 58,000 as built, or re-tune them to a stricter tolerance.
-   Measured (feasibility run, `od3_cap_report`): with OD 6 = keep, 42,000 / 58,000 rebuilds
-   `A_narrow_42_58.npy` (same sha256) at −0.9% / +1.6%, every pair on the grid 38,000-46,000 x
-   54,000-62,000 (steps of 1,000) is feasible, and the closest, 43,000 / 55,000, gives −0.2% /
-   +0.1%. With OD 6 = remove, no pair on that grid is feasible (2 to 8 length buckets short).
-   **Recommendation: keep them.** They were set before any run, and the build must reproduce
-   `A_narrow_42_58.npy`.
-4. **What counts as a duplicate for `rep_dedup`.** Options:
-   - (a) the exact raw source string, which is what was measured and is E0.5's duplicate measure;
-   - (b) a normalised source (lowercased `\w+` sequence with digits masked, after Lo et al. 2018's
-     number-aware deduplication).
+*French side (N1):*
 
-   Near-duplicates as Waldendorf et al. 2025 remove them (BiCleaner `--aggressive_dedup`) are not an
-   E0.6 option: the plan places them in W4 (WMT 2027). Also open: whether `rep` is recomputed after
-   deduplication. **Recommendation: (a) as the registered arm, without recomputing `rep`. Measure
-   the rates under (b) descriptively before registration.** Measured (feasibility run,
-   descriptive): (b) removes 27,401 repetitive rows against (a)'s 19,845, and 1,017 diverse rows
-   (356 of them with 8 or more tokens) against 252, leaving 191,718 rows per side against 198,333;
-   `rep_dedup` under (b) then has 5,962,403 French tokens, below B = 6,000,000. If (b) removes far more rows than (a),
-   the author decides before any run whether (b) replaces (a).
-5. **A set that holds coverage and duplicates fixed together.** Options:
-   - (a) keep eight sets and state the gap;
-   - (b) add a ninth set, `div_narrow_dd`: the diverse UN candidates narrowed to `rep_dedup`'s
-     coverage at `rep_dedup`'s histogram, compared with `rep_dedup`. The target is `rep_dedup`'s
-     rebuilt type count (25,256 source types in the scratch rebuild and the feasibility run, and
-     32,562 French types at B = 6,000,000 in the feasibility run; the dry run fixes them), not the
-     feasibility file's unrecorded 25,296. That is 5 more runs and 2 more waves. Measured in the
-     feasibility run: only OD 2 = c2 with OD 1(b) is within ±2% on both sides (−0.2% / +0.3%,
-     q = 0.805, λ = 0.6); (a) gives +19.0% / +19.6%, (b) +31.0% / +28.2%, and (c) with OD 1(b)
-     −5.6% / +5.1%. Its contrast is C1-beyond-both, with the outcomes stated above, and it counts
-     in OPEN DECISION 9;
-   - (c) replace `div_narrow` with `div_narrow_dd`, which loses the direct link to `ft_un_rep`.
+| set | TTR n=1 | TTR n=2 | TTR n=3 | TTR n=4 | TTR n=8 | rec n=1 | rec n=2 | rec n=3 | rec n=4 | rec n=8 | unigram entropy (bits) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ft_un_div` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `ft_un_rep` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `ft_un_random` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `R0` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `A_narrow` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_narrow` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `rep_dedup` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_dd` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_narrow_dd` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
 
-   **Recommendation: (b) if its build passes before registration, otherwise (a).** By the
-   feasibility run: under OD 1(b) it passes only with OD 2 = c2 (−0.2% / +0.3%); under OD 1(a),
-   (c) passes (+0.0% source, French +8.6%; c2 picks λ = 0, the same set); under OD 1(d), every
-   rule passes.
-6. **Top-band rows inside the random draws** (9.1% of R0, 11.7% of A_narrow). Keep them (E0.5's
-   rule), or remove them from every random arm to make S purer. Measured (feasibility run): with
-   "remove", R0 still builds (pool 415,480 rows, tightest bucket 1.114x), but A_narrow at its caps
-   42,000 / 58,000 does not (4 length buckets short: 28, 30, 32, 33), nor at any pair on OPEN
-   DECISION 3's cap grid. **Recommendation: keep them**, for consistency with E0.5, and report the
-   counts.
-7. **The pretraining-exposure difference** (38.3% against 36.8% on the source measure, feasibility run). Accept and
-   report it, or add exposure to A_narrow's matching. **Recommendation: accept and report it.** It is
-   small, and adding a matching criterion now risks making the build infeasible.
-8. **Step count for the 198,333-row pair.** Keep 10,000 steps (about 9.7 passes), or use about
-   9,250-9,300 steps to match the 214,489-row sets' passes (*derived*: 8.95-9.0 x the final size /
-   192, at the 198,333 the dry run is expected to confirm).
-   **Recommendation: 10,000 steps.** It is the same recipe, the contrast is within the pair, and no
-   claim is drawn across histograms.
-9. **Multiplicity.** No correction (as E0.5), or Holm over the primary contrasts: N, S and the two
-   C1 contrasts (four), plus V if OPEN DECISION 18 registers it and C1-beyond-both if OPEN
-   DECISION 5(b) adds it (up to six). **Recommendation: no correction.** State the per-contrast
-   false-alarm rate, and report all primary contrasts together, whatever they say.
-10. **Where the run of record is built.** Fixed by the common rules, as in E0.5: on the training
-    box with Python pinned to E0.5's 3.12.15, gated by reproducing E0.5's UN halves byte for byte.
-    This is a check, not a choice.
-11. **Secondary metrics and test sets.** Options include chrF and MetricX-24 reported but not
-    deciding, and COMET-22 reported with a flag because it shares a family with the selector; a
-    second out-of-domain en-fr test set, reported only; and Saunders & DeNeefe's token-level
-    ForgetGenUse on the newstest2014 outputs. The candidate second set is FLORES+ devtest
-    (sentence-level, 1,012 sentences; WMT24++ is paragraph-level and unsuited to a model trained on
-    sentences). FLORES+ (`openlanguagedata/flores_plus`) is gated (llm memo): if chosen, the author
-    accepts its terms on their own Hugging Face account and places the token (or the downloaded
-    files) on the box before E0.6's rental; no script handles credentials. All of these need each
-    system's decoded outputs, and `e03_collect.py` keeps only the BLEU score (E0.5's outputs were
-    not kept; checked 2026-10-16), so the E0.6 evaluation must also write the outputs, with their
-    sha256. Computing chrF and ForgetGenUse from them needs no GPU; MetricX-24 and COMET-22 do.
-    heldout_un stays reported and deciding nothing for all sets, as in E0.5 ("Reported and
-    deciding nothing" above); making any heldout_un contrast decide would change that section
-    before the tag. **Recommendation: all three, reported only, with FLORES+ devtest as the second
-    set if the author handles its gate; heldout_un deciding nothing.** BLEU on newstest2014 stays
-    the deciding measure, as in E0.5.
-12. **One draw per set, or a redraw per seed** for R0 and A_narrow (Waldendorf et al. redraw their
-    random data per seed; the anchors stay E0.5's files either way). **Recommendation: one draw per
-    set, as E0.5.** A redraw would put data-sampling variance into the seed sd, and it changes the
-    build check: instead of one index file per set, the build writes five, the seed-42 draw must
-    still reproduce `R0.npy` and `A_narrow_42_58.npy` row for row, and the other four, which have
-    no scratch counterpart, are fixed by their sha256 in the dry run. The seed sds of R0 and
-    A_narrow, and so the noise floors of N, S and P, would then include sampling variance and not
-    be comparable with E0.5's.
-13. **An NRC re-ranking arm** (Bernier-Colborne & Lo 2019: a 20% score discount for pairs with no
-    new source bigram, then the same budget). **Not in E0.6.** E0.6 makes no remedy claim, and the
-    NRC arms (bicov and the discount) are placed in the plan's W4 (WMT 2027), the only placement
-    with a budget.
-14. **R0 as the paper's Q2 reference.** The vocab memo suggests R0 replace `ft_un_random`, since the
-    latter has repeated rows and Q2's 0.58 is probably an underestimate. **Recommendation: report
-    both, with P as the registered precondition.** E0.5's Q2 stands as registered.
-15. **What "narrowness" means for N** (vocab memo question 3). Type count, which A_narrow matches,
-    or coverage of the news domain's vocabulary, which needs one more arm (random UN text capped to
-    match news coverage as well; 5 runs). No test set may define it; a non-test news text such as
-    news-commentary v9 could. **Recommendation: type count, as built**, with A_narrow's news
-    coverage reported (95.29, between the diverse half's 94.98 and R0's 96.00, on news-commentary
-    v9), since the S readings already state that S may absorb part of a vocabulary effect.
-16. **When the piece-level and newstest2014 checks run, and what each may change.**
-    **Recommendation: both on the Mac before the tag**, with the release's SentencePiece model and
-    the pinned newstest2014 (the training-box copy, sha256 `967dca93…` / `82526d36…`, equal to
-    E0.5's BLEU cache; see "Two checks are still owed"); no rental is needed for them. The two
-    checks may change different things:
-    - the piece-level check (piece-type counts and piece-frequency profiles of the training sets;
-      no test data) may lead to a design change before the tag, for example re-matching on OPEN
-      DECISION 1(c), and the registered text records it;
-    - the newstest2014 coverage check is descriptive only. Whatever it shows (for example
-      A_narrow's newstest2014 coverage leaving the range between `ft_un_div` and R0) is reported
-      beside the results as a stated limitation, and it cannot change any set, cap, tolerance or
-      rule, since no test set may define or tune a set.
+**N2 — how many top-band rows a bigram-coverage filter would drop.** Lo et al. (2018) drop, and
+Bernier-Colborne & Lo (2019) discount by 20%, a pair whose source side adds no new word bigram to
+those of the pairs ranked above it. In our band the QE scores span about 0.896-0.914, so a 20%
+discount removes a pair from the band. Measure: rank the 926,999 rows of `ft_topk` by QE score,
+highest first, ties in file order; walk down, keeping the set H of source word bigrams (lowercased
+`\w+` tokens) seen so far; a row is "flagged" if it has at least one bigram and none is new; rows
+with no bigram (under 2 tokens) are counted apart. Report the flagged share: over the band; for UN
+and non-UN rows; for rows with `rep > 0` and `rep = 0`; and for each E0.6 set whose rows come from
+the band (`ft_un_div`, `ft_un_rep`, `div_narrow`, `rep_dedup`, `div_dd`, `div_narrow_dd`). It
+decides nothing and no arm is built from it.
 
-    Status on 2026-10-19: the piece-type counts (with a token-weighted variant) were computed on
-    the M5 Max for the six E0.5 sets, R0 and A_narrow with the release's model, sha256 checked
-    (`phase0/next/cpu_items/item1_coverage/`; findings under OPEN DECISION 1). `div_narrow`,
-    `rep_dedup` and `div_dd` are measured once they are built with the chosen decisions
-    (`e06_build.py --measure` computes the same piece types), and the piece-level token imbalance
-    of the new pairs is still owed. newstest2014 `test.{en,fr}` are now on the M5 Max (copied
-    from the training box, sha256 equal to E0.5's BLEU cache; used for the descriptive
-    ForgetGenUse run, `phase0/next/cpu_items/item6_forgetting/`); the newstest2014 coverage check
-    itself has not been run.
-17. **E0.6-LR** (the plan's risk 1): the UN triple at lr_scale 0.15, 5 seeds, 15 runs, about 6
-    GPU-hours (*derived* in the plan). Yes or no. If yes, it is registered as its own section with
-    its own tag, and it runs in the same rental; it is not part of E0.6's contrasts.
-18. **Register V = BLEU(`ft_un_div`) − BLEU(`div_narrow`)** (the outline's proposal). It costs no
-    runs: both sets are among the eight, drawn from the same repetition-free candidates at the
-    same size and length histogram. They differ in vocabulary size and in whatever choosing rows by
-    their rarest word's frequency shifts (genre or difficulty, for example), and they share about
-    127,000 of their 214,489 rows (126,893 under c2 with OD 1(b); 126,844-128,334 across options;
-    feasibility run), including all 30,197 rows of 36 or more tokens, so V compares the two sets
-    only on their shorter rows (OPEN DECISION 2; build spec A24). Without V the design has no direct contrast of vocabulary size among
-    repetition-free top-band rows, and a not-detected C1-beyond-coverage supports no vocabulary
-    account (a null is never read as a finding). **Recommendation: register it, with E0.5's
-    rule.** It then counts among the primary contrasts of OPEN DECISION 9. Its outcomes, if
-    registered:
-    - *detected* (`div_narrow` below `ft_un_div`): narrowing the non-repetitive half's vocabulary
-      by rarest-word selection (which may also shift genre or difficulty) cost BLEU. It does not
-      show that vocabulary size did. C1-beyond-coverage is reported beside it as detected or not
-      detected, with its bound, and neither account is called the leading one;
-    - *not detected*, with its bound and no reading;
-    - *reversed*, by direction alone.
+| slice | flagged share | rows with under 2 tokens |
+| --- | --- | --- |
+| whole `ft_topk` band (926,999 rows) | to fill from the dry run | to fill from the dry run |
+| UN rows of `ft_topk` | to fill from the dry run | to fill from the dry run |
+| non-UN rows of `ft_topk` | to fill from the dry run | to fill from the dry run |
+| `ft_topk` rows with `rep > 0` | to fill from the dry run | to fill from the dry run |
+| `ft_topk` rows with `rep = 0` | to fill from the dry run | to fill from the dry run |
+| `ft_un_div` | to fill from the dry run | to fill from the dry run |
+| `ft_un_rep` | to fill from the dry run | to fill from the dry run |
+| `div_narrow` | to fill from the dry run | to fill from the dry run |
+| `rep_dedup` | to fill from the dry run | to fill from the dry run |
+| `div_dd` | to fill from the dry run | to fill from the dry run |
+| `div_narrow_dd` | to fill from the dry run | to fill from the dry run |
+
+**Subword coverage (Decision 1, former option (c); reported covariate, matching nothing).** The
+share of the base model's SentencePiece vocabulary (`spm_enfr_v1_fixed.model`, sha256
+`d1c10ea80fb95984…`) that appears at least once in each set, source and target separately, is
+computed for every set before the tag and registered as a reported covariate. Measured on
+2026-10-19 (`phase0/next/cpu_items/item1_coverage/`, sentencepiece 0.2.2) for the six E0.5 sets,
+`R0` and `A_narrow`: `ft_un_rep` has 17,310 source and 18,979 target piece types, 6.8% (source)
+and 6.5% (target) below `ft_un_div` (against 25.8% and 24.0% in word types), and `A_narrow` covers
+4.5% more source and 9.7% more target pieces than `ft_un_div` (outside ±2%). Exact piece-type
+counts and vocabulary shares for all nine sets are recorded from the dry run:
+
+| set | source piece types | source vocab share | target piece types | target vocab share |
+| --- | --- | --- | --- | --- |
+| `ft_un_div` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `ft_un_rep` | 17,310 | to fill from the dry run | 18,979 | to fill from the dry run |
+| `ft_un_random` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `R0` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `A_narrow` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_narrow` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `rep_dedup` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_dd` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+| `div_narrow_dd` | to fill from the dry run | to fill from the dry run | to fill from the dry run | to fill from the dry run |
+
+### Decisions (E0.6), taken by the author on 5 December 2026
+
+This is the full list of E0.6 decisions (`eamt2027_outline.md` §9 and `reading_list.md` §3 refer
+to these numbers; `phase0/e06_decisions.json` is the machine-readable form for the build).
+
+1. **Coverage measure that `div_narrow` is matched on.** Chosen: option (b) — source *and* French
+   word types (French at the fixed budget B: 6,500,000 tokens for the 214,489-row sets and
+   proposed 6,000,000 for the 198,333-row sets, both budgets checked in the dry run), tolerance ±2%
+   on both sides (no test set may define it);
+   subword coverage (former option (c)) is computed for every set before the tag and registered as
+   a reported covariate that matches nothing. Measured on 2026-10-19
+   (`phase0/next/e06_feasibility/`, `phase0/next/cpu_items/item1_coverage/`): `A_narrow` as built
+   satisfies −0.9% / +1.6%, `div_narrow` under (b) with rule c2 reaches −0.3% / +0.3% (25,068 /
+   32,773), and for the reported subword covariate `ft_un_rep` has 17,310 source and 18,979 target
+   piece types (6.8% source and 6.5% target below `ft_un_div`, against 25.8% and 24.0% in word
+   types) while `A_narrow` covers 4.5% more source and 9.7% more target pieces than `ft_un_div`.
+   Options not chosen for matching were (a) source word types only, (c) matching on subword
+   coverage, and (d) coverage of a generic non-test text such as news-commentary v9.
+2. **The narrowing rule for `div_narrow`.** Chosen: rule c2 (`phase0/next/e06_build_spec.md`
+   §6.5), ordering candidates by a blend (weight λ) of the log pretraining ranks of the row's
+   rarest source word and rarest French word on the grid K = 200 (q in steps of 0.005) × λ ∈
+   {0, 0.05, …, 1}, with ties broken to the larger q, then the smaller λ; `train.clean.fr` (pinned
+   `b0a6ba91…`) is a set-defining input. Measured in the 2026-10-19 feasibility run under Decision
+   1(b): c2 reaches −0.3% / +0.3% (25,068 / 32,773; q = 0.725, λ = 0.55) for `div_narrow` and
+   −0.2% / +0.3% (q = 0.805, λ = 0.6) for `div_narrow_dd`, while every bucket of 36 or more tokens
+   at `ft_un_rep`'s histogram takes all 30,197 forced rows (shared with `ft_un_div`), so narrowing
+   acts only on shorter rows. Options not chosen were (a) caps plus nearest-neighbour matching on
+   `log(1 + maxrank)`, (b) caps plus a random draw at the histogram, and (c) one-parameter
+   source-only rarest-word ordering.
+3. **`A_narrow`'s caps.** Chosen: keep 42,000 / 58,000 as built, set before any run and
+   reproducing `A_narrow_42_58.npy`. Measured in the feasibility run (`od3_cap_report`, with
+   Decision 6 = keep): 42,000 / 58,000 rebuilds `A_narrow_42_58.npy` (same sha256) at −0.9% /
+   +1.6% from `ft_un_div`. The option not chosen was re-tuning the caps to a stricter tolerance on
+   a 38,000-46,000 × 54,000-62,000 grid.
+4. **What counts as a duplicate for `rep_dedup`.** Chosen: option (a), the exact raw source string
+   (E0.5's duplicate measure), without recomputing `rep`; the rates under option (b) (normalised
+   source: lowercased `\w+` sequence with digits masked, after Lo et al. 2018) are reported
+   descriptively only. Measured (scratch rebuild and feasibility run): (a) removes 19,845
+   repetitive rows and 252 diverse rows (all of 3-7 tokens), leaving 198,333 rows per side
+   (`rep_dedup`: 25,256 source types, 32,562 French types at B = 6,000,000, mean `rep` 0.378,
+   6,131,873 French tokens); descriptively, (b) removes 27,401 repetitive and 1,017 diverse rows
+   (356 with 8 or more tokens), leaving 191,718 rows per side and 5,962,403 French tokens. Options
+   not chosen were registering (b) as the arm, recomputing `rep` after deduplication, or
+   near-duplicate removal (placed in W4, WMT 2027).
+5. **A set that holds coverage and duplicates fixed together.** Chosen: option (b) — build the
+   ninth set `div_narrow_dd` (nine sets, 45 runs, derived: 9 × 5) and register `C1-beyond-both`,
+   counted among the primary contrasts of Decision 9. Measured in the feasibility run under rule c2
+   with Decision 1(b): matched to `rep_dedup`'s 198,333-row histogram and rebuilt coverage (25,256
+   source types and 32,562 French types at B = 6,000,000 in the scratch rebuild and feasibility
+   run; fixed by the dry run), `div_narrow_dd` reaches −0.2% / +0.3% (q = 0.805, λ = 0.6), adding
+   5 runs and 2 waves (derived: 12 − 10). Options not chosen were (a) keeping eight sets and
+   stating the gap, or (c) replacing `div_narrow` with `div_narrow_dd`.
+6. **Top-band rows inside the random draws.** Chosen: keep top-band rows (QE ≥ 0.8959) in the
+   random draws (E0.5's rule) and report the counts. Measured: top-band rows are 9.1% of `R0` and
+   11.7% of `A_narrow`, and exact overlaps with `ft_topk` and each anchor are recorded in the
+   manifest. The option not chosen was removing top-band rows from every random arm.
+7. **The pretraining-exposure difference.** Chosen: accept and report the pretraining-exposure
+   difference rather than matching on it. Measured on the source measure (feasibility run): 38.3%
+   for `A_narrow` and 38.2% for `R0` against 36.8% for `ft_un_div`. The option not chosen was
+   adding pretraining exposure to `A_narrow`'s matching.
+8. **Step count for the 198,333-row sets.** Chosen: keep 10,000 steps for the 198,333-row sets
+   too, keeping the same recipe across all sets with no claim drawn across histograms. At 10,000
+   steps the 198,333-row sets make about 9.7 passes (derived: 192 × 10,000 / 198,333), against 9.0
+   passes for the 214,489-row sets. The option not chosen was matching pass counts at about
+   9,250-9,300 steps.
+9. **Multiplicity.** Chosen: no correction in the deciding rule (as in E0.5), stating the
+   per-contrast false-alarm rate and reporting all six primary contrasts together; in addition,
+   `phase0/e06_report.py` prints a Holm column beside each primary contrast giving its
+   Holm-adjusted Welch p-value over the six primary contrasts (N, S, C1-beyond-coverage,
+   C1-beyond-duplicates, C1-beyond-both, V), which is reported and decides nothing. Measured:
+   E0.5's simulation put the uncorrected rule's false-alarm rate at 3.4-4.5% per contrast. The
+   option not chosen was applying Holm correction inside the deciding rule.
+10. **Where the run of record is built.** Unchanged (a check, not a choice): fixed by the common
+    rules to the training box with Python pinned to E0.5's 3.12.15, gated by reproducing
+    `ft_un_div` and `ft_un_rep` byte for byte.
+11. **Secondary metrics and test sets.** Chosen: BLEU on newstest2014 stays the deciding measure,
+    while chrF, chrF++ (chrF with word order 2), MetricX-24, COMET-22 (flagged: same family as the
+    selector) and ForgetGenUse on newstest2014, plus FLORES+ devtest (sentence-level, 1,012
+    sentences) as the second out-of-domain en-fr test set and `heldout_un` for all nine sets, are
+    all reported and decide nothing. The evaluation writes every system's decoded outputs with
+    their sha256 (chrF, chrF++ and ForgetGenUse need no GPU, whereas MetricX-24 and COMET-22 do);
+    FLORES+ is gated, so the author handles its access terms and no script handles credentials.
+    Options not chosen were omitting secondary metrics or a second test set, using paragraph-level
+    WMT24++, or making any `heldout_un` contrast decide.
+12. **One draw per set, or a redraw per seed.** Chosen: one draw per set, as in E0.5 (reproducing
+    `R0.npy` and `A_narrow_42_58.npy` row for row at seed 42; anchors stay E0.5's files), so
+    data-sampling variance stays out of the seed sds and noise floors remain comparable with
+    E0.5's (0.11-0.14 BLEU). The option not chosen was redrawing `R0` and `A_narrow` per seed.
+13. **An NRC re-ranking arm.** Chosen: no NRC re-ranking arm in E0.6 (E0.6 makes no remedy claim,
+    and NRC arms remain in W4, WMT 2027); descriptive bigram-coverage filter shares are computed
+    before the tag under N2 without building an arm. The option not chosen was adding a
+    Bernier-Colborne & Lo (2019) 20%-discount re-ranking arm in E0.6.
+14. **`R0` as the paper's Q2 reference.** Chosen: report both `R0` and `ft_un_random`, with `P` as
+    the registered precondition and E0.5's Q2 (0.58 BLEU) standing as registered. The option not
+    chosen was replacing `ft_un_random` with `R0` as the sole Q2 reference.
+15. **What "narrowness" means for N.** Chosen: type count, as built, with `A_narrow`'s news
+    coverage reported. Measured on news-commentary v9 tokens seen at least 5 times: `A_narrow`
+    covers 95.29%, between `ft_un_div`'s 94.98% and `R0`'s 96.00%. The option not chosen was
+    adding a 5-run arm matched on news-domain vocabulary coverage.
+16. **When the piece-level and newstest2014 checks run, and what each may change.** Chosen: both
+    checks run on the Mac before the tag with the release's SentencePiece model (`d1c10ea80fb95984…`)
+    and the pinned newstest2014 (`data_enfr_v1/test.{en,fr}`, sha256 `967dca93…` / `82526d36…`,
+    equal to E0.5's BLEU cache), with the newstest2014 check descriptive only (it cannot change
+    any set, cap, tolerance or rule). Status on 2026-10-19: piece types were computed on the M5
+    Max (sentencepiece 0.2.2) for the six E0.5 sets, `R0` and `A_narrow`
+    (`phase0/next/cpu_items/item1_coverage/`); piece types for `div_narrow`, `rep_dedup`, `div_dd`
+    and `div_narrow_dd`, piece-level token imbalances of the new pairs, and the newstest2014
+    coverage check are to fill from the dry run. Options not chosen were deferring either check
+    past the tag or allowing newstest2014 to tune a set.
+17. **E0.6-LR.** Chosen: yes, and wider than the draft — E0.6-LR runs E0.5's UN triple
+    (`ft_un_div`, `ft_un_rep`, `ft_un_random`) at both `lr_scale` 0.15 and 0.4, 5 seeds each (30
+    runs, derived: 3 × 2 × 5; about 12 GPU-hours, derived: 30 × 0.39 = 11.7), registered in its
+    own section (`tree/prereg_e06_lr.md`) with its own tag and run in the same rental; it is not
+    part of E0.6's contrasts and changes none of E0.6's readings. Options not chosen were omitting
+    E0.6-LR or running `lr_scale` 0.15 alone (15 runs).
+18. **Register V = BLEU(`ft_un_div`) − BLEU(`div_narrow`).** Chosen: register V with E0.5's rule
+    (outcomes stated under *Outcomes, stated before the runs* above), counting among the six
+    primary contrasts of Decision 9 and costing no extra runs. Measured in the feasibility run
+    under rule c2 with Decision 1(b): `ft_un_div` and `div_narrow` share 126,893 of their 214,489
+    rows, including all 30,197 rows of 36 or more tokens, so V compares them only on their shorter
+    rows. The option not chosen was leaving V unregistered.
+
+---
+
+## E0.6-LR — does the within-UN gap exist at lower learning rates? (decisions taken 2026-12-05; to be registered under its own tag before the first run)
+
+All repetitiveness results so far (E0.4, E0.5, and the lr-1.0 follow-up to E0.3) were obtained at
+`lr_scale` 1.0. At E0.3's rule-selected `lr_scale` 0.15, the whole top band was not detectably
+worse than matched random text (0.26 BLEU, not significant). At `lr_scale` 1.0, E0.5 showed inside
+UN text, at matched size and length histogram, that the repetitive half costs 2.63 BLEU more on
+newstest2014 than the diverse half (Q1, t = 33.3), and that the diverse half is 0.58 BLEU worse
+than matched random UN text (Q2, t = −7.0). E0.6-LR asks whether that within-UN gap exists at
+lower learning rates (`lr_scale` 0.15 and 0.4).
+
+E0.6-LR is registered as its own section with its own tag and runs in the same rental as E0.6. It
+is not part of E0.6's contrasts and changes none of E0.6's readings.
+
+**Design: three sets, two learning rates, five seeds, one machine.** Every set is UN text only,
+reusing E0.5's three UN files unchanged, sha256 pinned as in E0.6 (from E0.5's manifest
+`~/mt_local/phase0_final/e05_results/data/phase0_e05/manifest.json`). No new sets are built.
+
+| set | source file | rows | source word types | French types @6.5M | source repeated-8-gram share | duplicate sources | QE mean | role |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ft_un_div` | E0.5's file, unchanged (sha256 pinned) | 214,489 | 33,874 | 43,021 | 0.000 | 0.00% | 0.8990 | diverse UN half |
+| `ft_un_rep` | E0.5's file, unchanged (sha256 pinned) | 214,489 | 25,134 | 32,684 | 0.433 | 8.45% | 0.8993 | repetitive UN half |
+| `ft_un_random` | E0.5's file, unchanged (sha256 pinned) | 214,489 | 58,441 | 69,320 | 0.087 | 0.23% | 0.8629 | matched random UN text |
+
+All three sets share E0.5's exact source-length histogram.
+
+**Runs.** 3 sets × 2 rates × seeds **42, 1, 2, 3, 4** = 30 runs (derived: 3 × 2 × 5), on one
+machine in the same rental as E0.6. The two learning rates are:
+- `lr_scale` 0.15 (the rate E0.3's frozen rule selected);
+- `lr_scale` 0.4 (about the geometric mean of 0.15 and 1.0, fixed now).
+
+Everything else is exactly as E0.6's runs:
+- spike guard off (D9);
+- the final checkpoint with `--keep-last 1` (E0.4's recorded deviation from D8, kept for
+  comparability);
+- the same v1.1 averaged base checkpoint and the same 10,000 steps (9.0 passes over the 214,489-row
+  sets, PROTOCOL "E0.5");
+- the same evaluation as E0.6: newstest2014 (deciding) and `heldout_un` (reported only),
+  `--max-src-tokens 254`, plus FLORES+ devtest (reported only; the author handles its access terms
+  and no script handles credentials), writing every system's decoded outputs with their sha256.
+
+The baseline re-evaluated on the same box (recorded beside E0.4's and E0.5's 35.31 / 46.83) is
+used for the descriptive baseline-change comparison below. Every contrast is within the same rate
+and the same rental.
+
+**The contrasts.** Each is a BLEU difference on newstest2014, computed at each rate `r` ∈
+{0.15, 0.4} separately and oriented so that a positive value is the registered direction:
+
+| contrast | rate (`lr_scale`) | definition | positive means |
+| --- | --- | --- | --- |
+| **Q1(0.15)** | 0.15 | BLEU(`ft_un_div`) − BLEU(`ft_un_rep`) | the repetitive half costs more than the diverse half at `lr_scale` 0.15 |
+| **Q2(0.15)** | 0.15 | BLEU(`ft_un_random`) − BLEU(`ft_un_div`) | the diverse half costs more than matched random UN text at `lr_scale` 0.15 |
+| **Q1(0.4)** | 0.4 | BLEU(`ft_un_div`) − BLEU(`ft_un_rep`) | the repetitive half costs more than the diverse half at `lr_scale` 0.4 |
+| **Q2(0.4)** | 0.4 | BLEU(`ft_un_random`) − BLEU(`ft_un_div`) | the diverse half costs more than matched random UN text at `lr_scale` 0.4 |
+
+**The rule, for every contrast.** E0.5's rule, unchanged. A gap counts only if it exceeds the
+seed-noise floor (the larger seed sd of the two sets) *and* is Welch-significant at 0.05,
+two-sided, using the exact critical value at the fractional Welch-Satterthwaite df
+(`phase0/probe_stats.py`, `contrast()`). Five seeds per set. A contrast that does not clear the
+rule is reported as **not detected**, with its bound beside it (`bound` = max(noise, crit × se)).
+A null is never read as a finding and is never reported as "equal". There is no correction for
+multiple contrasts; all four contrasts (Q1(0.15), Q2(0.15), Q1(0.4), Q2(0.4)) are reported
+together, whatever they say. E0.5's simulation put the rule's false-alarm rate at 3.4-4.5% per
+contrast.
+
+**Outcomes, stated before the runs.**
+
+*Q1 across the two lower rates (Q1(0.15) and Q1(0.4)):*
+- **Q1 detected at 0.15:** the repetitive half's cost is not confined to an aggressive rate. (If
+  Q1(0.4) is reversed, that rate is reported by direction alone.)
+- **Q1 detected at 0.4, not detected at 0.15:** the cost is established down to `lr_scale` 0.4; at
+  0.15 it is not detected, with its bound; the paper's scope statement says so.
+- **Q1 detected at neither (not detected at 0.4 and not detected at 0.15):** the result stands for
+  `lr_scale` 1.0 only, and the abstract says so; both bounds are printed.
+- **Q1 reversed at any rate:** reported by direction alone.
+
+*Q2 at each rate separately (Q2(0.15) and Q2(0.4)):*
+- **Detected:** reported with no reading beyond E0.5's.
+- **Not detected:** reported with its bound; no reading.
+- **Reversed:** reported by direction alone; no reading beyond E0.5's.
+
+*Independence from E0.6:* E0.6-LR is not part of E0.6's contrasts and changes none of E0.6's
+readings.
+
+*Reported and deciding nothing (descriptive only, no test):*
+- The three-point curve of Q1 and Q2 against `lr_scale`: 0.15, 0.4, and E0.6's `lr_scale` 1.0
+  bridges Q1′ and Q2′ from the same rental (never pooled with E0.5's numbers).
+- Each set's BLEU change from the re-evaluated baseline on the same box at each rate (`lr_scale`
+  0.15, 0.4, and E0.6's 1.0), so that the gap can be read beside the total forgetting at that rate.
+- All three sets on `heldout_un` at each rate, each contrast's gap at the trainer's intermediate
+  dev evaluations (logged every 1,000 steps, no extra checkpoint kept), and the secondary metrics
+  and FLORES+ devtest outputs produced by E0.6's evaluation pipeline.
+- A null is never read as a finding.
+
+**Tokens.** Equal steps means equal sentence pairs, so the arms of each contrast make the same 9.0
+passes over the same number of rows. The E0.5 rule applies unchanged. The three files are E0.5's
+unchanged sets (in E0.5 the Q1 pair differed by 2.15% in applied tokens and the Q2 pair by 2.42%).
+For each contrast at each rate, the report prints the applied-token imbalance from exact counts,
+which set got more tokens, and a bound on its worth (the imbalance as a share of the fine-tuning
+steps, times the steeper of the two sets' own dev-BLEU slopes over the second half of training); a
+bound above the contrast's noise floor qualifies its verdict line.
+
+**Not to be done after seeing results:** additional learning rates, more sets, more seeds, other
+step counts, a different statistic or threshold, another deciding test set, or any pooling with
+E0.3's, E0.4's, E0.5's or E0.6's numbers.
+
+This is E0.6-LR: a scope check on learning rate, not a gate.
+
+**Cost and what to rent** (training runs; all derived figures marked):
+- 30 runs (derived: 3 sets × 2 rates × 5 seeds) on four cards is 8 waves (derived:
+  ceil(30 / 4) = 8).
+- At E0.5's 0.39 GPU-hours per run, E0.6-LR needs 11.7 GPU-hours (about 12 GPU-hours, derived:
+  30 × 0.39), about 2.9 h on a 4x RTX 5090 box (derived: 11.7 / 4). E0.5's 30 runs took 8 waves in
+  2 h 54 min (174 min) including the 25-minute cache warm-up (`phase0/README.md`, 21:24-00:18 UTC),
+  or about 2.5 h without a second warm-up in the same rental (derived: (174 − 25) / 60 = 2.48 h;
+  9.9 GPU-hours on four cards, derived: 2.48 × 4).
+- Disk is about 90 GB incremental on the same box as E0.6 (derived: 30 runs × 3 GB, by
+  `e05_run.sh`'s estimate; or 100 GB standalone, derived: 30 × 3 + 10).
+- At the llm memo's $0.60-0.80 per GPU-hour, E0.6-LR training is about $7-9 (derived:
+  11.7 × $0.60 = $7.02 to 11.7 × $0.80 = $9.36; or $7-10 at the rounded 12 GPU-hours, derived:
+  12 × $0.60 = $7.20 to 12 × $0.80 = $9.60).
+- Same rental with E0.6: combined with E0.6's 45 runs, the training rental is 75 runs (derived:
+  45 + 30), 20 sequential waves (derived: 12 + 8), about 28.3-29.3 GPU-hours (derived:
+  16.6 + 11.7 = 28.3 to 17.55 + 11.7 = 29.25; about 7.1-7.3 h on four cards, derived:
+  28.3 / 4 = 7.08 to 29.25 / 4 = 7.31), about 235 GB disk (derived: 75 × 3 + 10), and about
+  $17-23 (derived: 28.3 × $0.60 = $16.98 to 29.25 × $0.80 = $23.40). GPU time for MetricX-24 and
+  COMET-22 scoring is additional and not estimated in the draft's figures.
 
 ---
 
